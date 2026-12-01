@@ -199,7 +199,7 @@ input:focus-visible, select:focus-visible, textarea:focus-visible {
 .bulk-textarea { width: 100%; resize: vertical; }
 
 /* ---------- Layout ---------- */
-.dashboard-layout { display: flex; min-height: 100vh; }
+.dashboard-layout { display: flex; min-height: calc(100vh - 60px); }
 
 .sidebar {
   width: 250px;
@@ -555,9 +555,51 @@ tfoot td { border-bottom: none; }
 
 /* ---------- Print ---------- */
 @media print {
-  .sidebar, .no-print, .toast { display: none !important; }
-  .main-content { padding: 0; }
-  body { background: #fff; color: #000; }
+  .print-only {
+    display: block !important;
+  }
+
+  .no-print {
+    display: none !important;
+  }
+
+  .cor-sheet {
+    width: 100%;
+    max-width: 100%;
+    margin: 0;
+    padding: 0;
+    font-family: Arial, sans-serif;
+  }
+
+  .cor-subjects {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 11px;
+  }
+
+  .cor-subjects th,
+  .cor-subjects td {
+    border: 1px solid #ccc;
+    padding: 8px;
+    vertical-align: top;
+    text-align: left;
+  }
+
+  /* This gives the blue header background */
+  .cor-subjects th {
+    background-color: #347ab6 !important; 
+    color: white !important;
+    font-weight: bold;
+    text-align: center;
+    -webkit-print-color-adjust: exact; 
+    print-color-adjust: exact;
+  }
+
+  .cor-subjects tfoot td {
+    background-color: #f4f4f4;
+    border-top: 2px solid #999;
+    font-size: 12px;
+  }
 }
 
 /* ---------- Loading screen ---------- */
@@ -692,3 +734,183 @@ tbody tr:hover { background-color: var(--hover-bg); }
 .group-body > .group { margin: 0.6rem 0.75rem; background-color: var(--bg-color); }
 .group-body > .group:last-child { margin-bottom: 0.75rem; }
 .group-body > .group .group-header { padding: 0.7rem 1rem; font-size: 0.95rem; }
+
+/* ---------- COR popup (always looks like white paper) ---------- */
+.modal-content:has(.cor-doc) { max-width: 1050px; }
+
+.cor-doc { background: #fff; color: #000; padding: 1.5rem; border-radius: 6px; }
+.cor-top { text-align: center; margin-bottom: 1.25rem; }
+.cor-top h3 { font-size: 1rem; margin-top: 0.5rem; }
+.cor-top p { font-size: 0.9rem; }
+.cor-logo { height: 72px; }
+
+.cor-info {
+  display: grid;
+  grid-template-columns: max-content 1fr;
+  gap: 0.15rem 1.5rem;
+  font-size: 0.9rem;
+  margin-bottom: 1rem;
+}
+
+.cor-table { font-size: 0.8rem; border: 2px solid #000; }
+.cor-table th {
+  background: var(--c-dark-green);
+  color: var(--c-cream);
+  text-align: center;
+  padding: 0.6rem 0.5rem;
+  border: 1px solid #000;
+  white-space: normal;
+}
+.cor-table td {
+  color: #000;
+  padding: 0.5rem;
+  border: 1px solid #000;
+  vertical-align: top;
+  text-align: center;
+  line-height: 1.5;
+}
+.cor-table td:nth-child(2), .cor-table td:nth-child(7) { text-align: left; }
+.cor-table tfoot td { text-align: left; border-top: 2px solid #000; }
+.cor-table tfoot td:last-child { text-align: center; }
+.cor-table tbody tr:hover { background: transparent; }
+.cor-table td div { white-space: nowrap; }
+
+/* ---------- Class schedule grid: lines + centered headers ---------- */
+.schedule-table { border: 1px solid var(--border-color); }
+.schedule-table th,
+.schedule-table td {
+  border: 1px solid var(--border-color);
+}
+.schedule-table th {
+  text-align: center;
+  background: var(--hover-bg);
+}
+.schedule-table td { vertical-align: middle; }
+
+/* ---------- Top header ---------- */
+.top-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  height: 60px;
+  padding: 0 1.25rem;
+  background: var(--c-dark-green);
+  color: var(--c-cream);
+  border-bottom: 4px solid #FFD21F;
+}
+.top-header-left { display: flex; align-items: center; gap: 1rem; }
+.top-header-brand { display: flex; align-items: center; gap: 0.6rem; font-size: 1.25rem; font-weight: 500; letter-spacing: 0.02em; }
+.top-icon-btn {
+  background: none;
+  border: none;
+  color: inherit;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  padding: 0.4rem;
+  border-radius: 6px;
+}
+.top-icon-btn:hover { background: rgba(255, 255, 255, 0.15); }
+
+/* ---------- Sidebar toggle + notifications ---------- */
+.sidebar {
+  overflow: hidden;
+  transition: width 0.3s ease, border-color 0.3s ease, background-color 0.3s ease;
+}
+.sidebar > * { min-width: 250px; } /* keeps the text from squishing while it slides */
+.sidebar.collapsed { width: 0; border-right-width: 0; }
+
+@media (max-width: 900px) {
+  .sidebar.collapsed { display: none; width: 100%; }
+}
+
+.notif-wrap { position: relative; }
+.notif-backdrop { position: fixed; inset: 0; z-index: 90; }
+.notif-panel {
+  position: absolute;
+  top: calc(100% + 12px);
+  right: 0;
+  width: 300px;
+  z-index: 100;
+  padding: 1rem 1.25rem;
+  background: var(--surface-color);
+  color: var(--text-main);
+  border: 1px solid var(--border-color);
+  border-radius: 8px;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.25);
+}
+.notif-panel h4 { margin-bottom: 0.5rem; }
+
+/* ---------- Printed COR (schedule page) ---------- */
+.print-only { display: none; }
+
+@media print {
+  .print-only { display: block; }
+}
+
+.cor-sheet { color: #000; font-size: 12px; }
+.cor-sheet table { width: 100%; border-collapse: collapse; }
+.cor-sheet th, .cor-sheet td {
+  border: 1px solid #444;
+  color: #000 !important;
+  background: none !important;
+  padding: 4px 8px;
+  text-align: left;
+  vertical-align: middle;
+  white-space: normal;
+}
+.cor-info { margin-bottom: 18px; }
+.cor-info td:nth-child(odd) { width: 100px; }
+.cor-subjects th { text-align: center; font-weight: 700; }
+.cor-subjects td.c { text-align: center; }
+.cor-subjects td div { white-space: nowrap; line-height: 1.6; }
+.cor-subjects tfoot td { border-top: 2px solid #000; }
+
+/* ---------- Print fixes ---------- */
+@media print {
+  @page { size: A4 landscape; margin: 10mm; }
+  * { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+
+  .sidebar, .top-header, .page-header { display: none !important; }
+  .dashboard-layout { display: block; }
+  .main-content { padding: 0; }
+
+  .cor-sheet .cor-subjects th {
+    background: var(--c-dark-green) !important;
+    color: var(--c-cream) !important;
+    text-align: center;
+  }
+  .cor-sheet .cor-subjects th,
+  .cor-sheet .cor-subjects td { border: 1px solid #000; }
+}
+
+/* ---------- Pending blocks in the schedule ---------- */
+.schedule-block.pending {
+  background: #fef9c3;
+  border: 2px dashed #ca8a04;
+  color: #713f12;
+}
+.pending-tag {
+  display: block;
+  width: fit-content;
+  margin-left: auto;
+  margin-right: auto;
+  margin-bottom: 0.3rem;
+  padding: 0.1rem 0.5rem;
+  border-radius: 999px;
+  background: #ca8a04;
+  color: #fff;
+  font-size: 0.65rem;
+  font-weight: 700;
+  letter-spacing: 0.05em;
+}
+[data-theme="dark"] .schedule-block.pending {
+  background: rgba(250, 204, 21, 0.12);
+  border-color: #facc15;
+  color: #fde047;
+}
+[data-theme="dark"] .pending-tag { background: #facc15; color: #1c1c1e; }
+
+@media print {
+  .schedule-block.pending { background: #fef9c3 !important; border-color: #ca8a04; }
+}

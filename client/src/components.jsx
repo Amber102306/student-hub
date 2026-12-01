@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { X, LogOut, Moon, Sun, ChevronDown, Plus } from 'lucide-react';
+import { X, LogOut, Moon, Sun, ChevronDown, Plus, LayoutGrid, Bell } from 'lucide-react';
 import { DAYS, dayShort, timeRange, sortMeetings } from './data';
 
 export function Modal({ title, onClose, wide, children }) {
@@ -177,14 +177,68 @@ export function PageHeader({ title, subtitle, children }) {
   );
 }
 
+const HEADER_TITLE = 'SEMLOAD STUDENT'; // change the header text here
+
+function MockLogo() {
+  return (
+    <svg viewBox="0 0 40 46" width="30" height="34" aria-hidden="true">
+      <path d="M20 2 L37 8 V24 C37 34 29 41 20 44 C11 41 3 34 3 24 V8 Z" fill="#1E293B" stroke="#FFD21F" strokeWidth="2" />
+      <text x="20" y="29" textAnchor="middle" fontSize="18" fontWeight="700" fill="#FFD21F">N</text>
+    </svg>
+  );
+}
+
+function TopBar({ sidebarOpen, onToggleSidebar }) {
+  const [bellOpen, setBellOpen] = useState(false);
+
+  useEffect(() => {
+    if (!bellOpen) return undefined;
+    const onKey = (e) => e.key === 'Escape' && setBellOpen(false);
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [bellOpen]);
+
+  return (
+    <header className="top-header no-print">
+      <div className="top-header-left">
+        <button
+          type="button" className="top-icon-btn" onClick={onToggleSidebar}
+          aria-label={sidebarOpen ? 'Close sidebar' : 'Open sidebar'} aria-expanded={sidebarOpen}
+        >
+          <LayoutGrid size={22} />
+        </button>
+        <div className="top-header-brand"><MockLogo /> {HEADER_TITLE}</div>
+      </div>
+
+      <div className="notif-wrap">
+        <button type="button" className="top-icon-btn" aria-label="Notifications" onClick={() => setBellOpen((o) => !o)}>
+          <Bell size={20} />
+        </button>
+        {bellOpen && (
+          <>
+            <div className="notif-backdrop" onClick={() => setBellOpen(false)} />
+            <div className="notif-panel" role="dialog" aria-label="Announcements">
+              <h4>Announcements</h4>
+              <p className="muted">No announcements yet.</p>
+            </div>
+          </>
+        )}
+      </div>
+    </header>
+  );
+}
+
 // One layout for both portals: sidebar + main area.
 // sections = [{ label?, items: [{ key, label, icon, count? }] }]
 export function Shell({ brand, userLabel, sections, active, onNav, theme, toggleTheme, onLogout, children }) {
   const [closed, setClosed] = useState({});
+  const [sidebarOpen, setSidebarOpen] = useState(true);
 
   return (
-    <div className="dashboard-layout">
-      <aside className="sidebar">
+    <>
+  <TopBar sidebarOpen={sidebarOpen} onToggleSidebar={() => setSidebarOpen((o) => !o)} />
+  <div className="dashboard-layout">
+      <aside className={`sidebar ${sidebarOpen ? '' : 'collapsed'}`}>
         <div className="sidebar-header">
           <h2>{brand}</h2>
           <p className="sidebar-user">{userLabel}</p>
@@ -230,5 +284,6 @@ export function Shell({ brand, userLabel, sections, active, onNav, theme, toggle
       </aside>
       <main className="main-content">{children}</main>
     </div>
+  </>
   );
 }

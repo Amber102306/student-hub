@@ -18,6 +18,7 @@ export default function StudentPortal({ student, db, theme, toggleTheme, onLogou
   const [page, setPage] = useState('dashboard');
   const [dropTarget, setDropTarget] = useState(null);
   const [profileModal, setProfileModal] = useState(null); // 'edit' | 'password'
+  const [corOpen, setCorOpen] = useState(false);
   const ui = useGroups(false);
 
   // ----- Data for this student -----
@@ -282,8 +283,10 @@ export default function StudentPortal({ student, db, theme, toggleTheme, onLogou
         return (
           <>
             <PageHeader title="Class Schedule" subtitle="Dashed blocks are waiting for approval.">
-              <button className="btn-secondary" onClick={() => window.print()}><Printer size={16} /> Print</button>
+            <button className="btn-secondary" onClick={() => window.print()}><Printer size={16} /> Print</button>
             </PageHeader>
+
+<PrintCOR student={student} active={active} />
 
             {conflicts.length > 0 && (
               <div className="alert alert-danger" role="alert">
@@ -303,7 +306,7 @@ export default function StudentPortal({ student, db, theme, toggleTheme, onLogou
               </div>
             )}
 
-            <div className="table-container" style={{ padding: '1.5rem' }}>
+            <div className="table-container no-print" style={{ padding: '1.5rem' }}>
               {slots.length === 0 ? (
                 <EmptyState text="Your schedule is empty. Register for classes to see them here." />
               ) : (
@@ -318,6 +321,7 @@ export default function StudentPortal({ student, db, theme, toggleTheme, onLogou
                             <td key={d}>
                               {slots.filter((x) => x.m.day === d && x.m.start === s).map(({ r, m }) => (
                                 <div key={r.id} className={`schedule-block ${r.status === 'pending' ? 'pending' : ''} ${conflictIds.has(r.id) ? 'conflict' : ''}`}>
+                                  {r.status === 'pending' && <span className="pending-tag">PENDING</span>}
                                   <strong>{r.cls.course.code}</strong><br />
                                   {r.cls.course.description}<br />
                                   <small>{timeRange(m)} - {m.room}</small><br />
@@ -399,6 +403,7 @@ export default function StudentPortal({ student, db, theme, toggleTheme, onLogou
       )}
       {profileModal === 'edit' && <EditProfileModal student={student} db={db} notify={notify} onClose={() => setProfileModal(null)} />}
       {profileModal === 'password' && <PasswordModal db={db} notify={notify} onClose={() => setProfileModal(null)} />}
+      {corOpen && <CORModal student={student} active={active} onClose={() => setCorOpen(false)} />}
     </Shell>
   );
 }
@@ -486,5 +491,176 @@ function PasswordModal({ db, notify, onClose }) {
         </div>
       </form>
     </Modal>
+  );
+}
+
+const TERM_LABEL = 'AY 2026 - 2027 2nd Term'; // change this each term
+
+function CORModal({ student, active, onClose }) {
+  const totalUnits = active.reduce((n, r) => n + r.cls.course.units, 0);
+  return (
+    <Modal title="Class Schedule" onClose={onClose}>
+      <div className="cor-doc">
+        <div className="cor-top">
+          <img src="/nu-logo.png" alt="" className="cor-logo" onError={(e) => { e.currentTarget.style.display = 'none'; }} />
+          <h3>STUDENT'S SCHEDULES</h3>
+          <p>{TERM_LABEL}</p>
+        </div>
+
+        <div className="cor-info">
+          <span>Student ID:</span><span>{student.studentNo}</span>
+          <span>Student Name:</span><span>{student.name}</span>
+          <span>Student Course:</span><span>{student.program}</span>
+        </div>
+
+        <div className="table-scroll">
+          <table className="cor-table">
+            <thead>
+              <tr>
+                <th>Subject Code</th><th>Subject Description</th><th>Section</th><th>Day</th>
+                <th>Schedule</th><th>Room</th><th>Instructor</th><th>Status</th><th>Units</th>
+              </tr>
+            </thead>
+            <tbody>
+              {active.length === 0 && (
+                <tr><td colSpan="9" style={{ textAlign: 'center' }}>No registered courses yet.</td></tr>
+              )}
+              {active.map((r) => {
+                const ms = sortMeetings(r.cls.meetings);
+                return (
+                  <tr key={r.id}>
+                    <td>{r.cls.course.code}</td>
+                    <td>{r.cls.course.description}</td>
+                    <td>{r.cls.section}</td>
+                    <td>{ms.map((m, i) => <div key={i}>{m.day}</div>)}</td>
+                    <td>{ms.map((m, i) => <div key={i}>{timeRange(m)}</div>)}</td>
+                    <td>{ms.map((m, i) => <div key={i}>{m.room}</div>)}</td>
+                    <td>{r.cls.professor?.name}</td>
+                    <td>{r.status.charAt(0).toUpperCase() + r.status.slice(1)}</td>
+                    <td>{fmtUnits(r.cls.course.units)}</td>
+                  </tr>
+                );
+              })}
+            </tbody>
+            <tfoot>
+              <tr>
+                <td colSpan="8"><strong>TOTAL UNITS</strong></td>
+                <td><strong>{fmtUnits(totalUnits)}</strong></td>
+              </tr>
+            </tfoot>
+          </table>
+        </div>
+      </div>
+      <div className="modal-actions">
+        <button type="button" className="btn-cancel" onClick={onClose}>Close</button>
+      </div>
+    </Modal>
+  );
+}
+
+const SCHOOL_YEAR = '2026 - 2027'; // change each term
+const TERM = '2';
+const DAY_CODE = { Monday: 'M', Tuesday: 'T', Wednesday: 'W', Thursday: 'TH', Friday: 'F', Saturday: 'S' };
+
+// Meetings with the same time and room share one line: Mon + Thu 1:00PM becomes "MTH".
+function groupSlots(meetings) {
+  const map = new Map();
+  sortMeetings(meetings).forEach((m) => {
+    const key = `${m.start}|${m.end}|${m.room}`;
+    if (!map.has(key)) map.set(key, { days: '', m });
+    map.get(key).days += DAY_CODE[m.day] || '';
+  });
+  return [...map.values()];
+}
+
+function PrintCOR({ student, active }) {
+  const total = active.reduce((n, r) => n + r.cls.course.units, 0);
+  return (
+    <div className="print-only cor-sheet">
+      
+      {/* Top Student Info Table */}
+      <table className="cor-meta" style={{ width: '100%', marginBottom: '1.5rem', borderCollapse: 'collapse' }}>
+        <tbody>
+          <tr>
+            <td style={{ width: '15%', padding: '4px', border: 'none' }}><strong>Student ID:</strong></td>
+            <td style={{ width: '35%', padding: '4px', border: 'none' }}>{student.studentNo}</td>
+            <td style={{ width: '15%', padding: '4px', border: 'none' }}><strong>School Year:</strong></td>
+            <td style={{ width: '35%', padding: '4px', border: 'none' }}>{SCHOOL_YEAR}</td>
+          </tr>
+          <tr>
+            <td style={{ padding: '4px', border: 'none' }}><strong>Name:</strong></td>
+            <td style={{ padding: '4px', border: 'none' }}>{student.name}</td>
+            <td style={{ padding: '4px', border: 'none' }}><strong>Term:</strong></td>
+            <td style={{ padding: '4px', border: 'none' }}>{TERM}</td>
+          </tr>
+          <tr>
+            <td style={{ padding: '4px', border: 'none' }}><strong>Course:</strong></td>
+            <td colSpan="3" style={{ padding: '4px', border: 'none' }}>{student.program}</td>
+          </tr>
+        </tbody>
+      </table>
+
+      {/* Main Schedule Table */}
+      <table className="cor-subjects">
+        <thead>
+          <tr>
+            <th>Subject Code</th>
+            <th>Subject Description</th>
+            <th>Section</th>
+            <th>Day</th>
+            <th>Schedule</th>
+            <th>Room</th>
+            <th>Instructor</th>
+            <th>Status</th>
+            <th>Units</th>
+          </tr>
+        </thead>
+        <tbody>
+          {active.map((r) => {
+            // Get the raw meetings sorted to display day names properly
+            const rawMeetings = sortMeetings(r.cls.meetings);
+
+            return (
+              <tr key={r.id}>
+                <td>{r.cls.course.code}</td>
+                <td>{r.cls.course.description}</td>
+                <td>{r.cls.section}</td>
+                
+                {/* Day Column */}
+                <td>
+                  {rawMeetings.map((m, i) => (
+                    <div key={i} style={{ whiteSpace: 'nowrap' }}>{m.day}</div>
+                  ))}
+                </td>
+
+                {/* Schedule Column */}
+                <td>
+                  {rawMeetings.map((m, i) => (
+                    <div key={i} style={{ whiteSpace: 'nowrap' }}>{timeRange(m)}</div>
+                  ))}
+                </td>
+
+                {/* Room Column */}
+                <td>
+                  {rawMeetings.map((m, i) => (
+                    <div key={i}>{m.room}</div>
+                  ))}
+                </td>
+
+                <td>{r.cls.professor?.name || '—'}</td>
+                <td>{r.status.charAt(0).toUpperCase() + r.status.slice(1)}</td>
+                <td style={{ textAlign: 'center' }}>{fmtUnits(r.cls.course.units)}</td>
+              </tr>
+            );
+          })}
+        </tbody>
+        <tfoot>
+          <tr>
+            <td colSpan="8" style={{ textAlign: 'left' }}><strong>TOTAL UNITS</strong></td>
+            <td style={{ textAlign: 'center' }}><strong>{fmtUnits(total)}</strong></td>
+          </tr>
+        </tfoot>
+      </table>
+    </div>
   );
 }

@@ -168,10 +168,7 @@ export default function AdminPortal({ db, theme, toggleTheme, onLogout, notify }
                             <td>{student(r.studentId)?.name}</td>
                             <td>{classTitle(cls(r.classId))}</td>
                             <td>
-                              <div className="actions-cell">
-                                <button className="action-edit" title="Enroll" aria-label="Enroll" onClick={() => enroll(r)}><Check size={16} /></button>
-                                <button className="action-delete" title="Reject" aria-label="Reject" onClick={() => reject(r)}><X size={16} /></button>
-                              </div>
+                              <RegActions r={r} enroll={enroll} reject={reject} />
                             </td>
                           </tr>
                         ))}
@@ -430,10 +427,9 @@ function RegistrationGroups({ tab, rows, defaultOpen, student, cls, course, prof
                       <td>{professor(c.professorId)?.name}</td>
                       <td><Badge status={r.status} /></td>
                       <td>
-                        <div className="actions-cell">
-                          {r.status !== 'enrolled' && <button className="action-edit" title="Enroll" aria-label="Enroll" onClick={() => enroll(r)}><Check size={16} /></button>}
-                          {r.status !== 'rejected' && <button className="action-delete" title="Reject" aria-label="Reject" onClick={() => reject(r)}><X size={16} /></button>}
-                        </div>
+                      <td>
+                        <RegActions r={r} enroll={enroll} reject={reject} />
+                      </td>
                       </td>
                     </tr>
                   ))}
@@ -612,5 +608,23 @@ function GradesPage({ db, notify }) {
         </Modal>
       )}
     </>
+  );
+}
+
+function RegActions({ r, enroll, reject }) {
+  const [busy, setBusy] = useState(false);
+  const run = async (fn) => {
+    setBusy(true);
+    try { await fn(r); } finally { setBusy(false); }
+  };
+  return (
+    <div className="actions-cell">
+      {r.status !== 'enrolled' && (
+        <button className="btn-primary btn-sm" disabled={busy} onClick={() => run(enroll)}><Check size={14} /> Approve</button>
+      )}
+      {r.status !== 'rejected' && (
+        <button className="btn-danger btn-sm" disabled={busy} onClick={() => run(reject)}><X size={14} /> Reject</button>
+      )}
+    </div>
   );
 }
