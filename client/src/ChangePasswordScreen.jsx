@@ -30,7 +30,7 @@ export default function ChangePasswordScreen({ onDone, onLogout, notify }) {
   };
 
   const fields = [
-    { name: 'current', label: 'Current (default) Password', autoComplete: 'current-password' },
+    { name: 'current', label: 'Current (temporary) Password', autoComplete: 'current-password' },
     { name: 'next', label: 'New Password', autoComplete: 'new-password', hint: PASSWORD_HINT },
     { name: 'confirm', label: 'Confirm New Password', autoComplete: 'new-password' },
   ];
@@ -39,7 +39,7 @@ export default function ChangePasswordScreen({ onDone, onLogout, notify }) {
     <div className="login-container">
       <div className="login-box">
         <h2 style={{ fontSize: '1.5rem', marginBottom: '0.5rem' }}>Change Your Password</h2>
-        <p className="login-subtitle">You are using the default password. Please choose a new one to continue.</p>
+        <p className="login-subtitle">You are using a temporary password. Please choose a new one to continue.</p>
         <form onSubmit={submit} style={{ marginTop: '2rem' }}>
           {error && <div className="form-error" role="alert">{error}</div>}
           {fields.map((f) => (

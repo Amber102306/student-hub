@@ -19,10 +19,11 @@ const PAGE_SIZE = 8;
     nameOf      (row) => name shown in the delete message
     bulk        { fields: [names in CSV order], hint, defaults, onImport(list) }
     groupBy     { keyOf(row), title(key), subtitle?(key), meta?(key, rows) } shows rows in dropdown groups
+    extraActions (row) => buttons shown before Edit / Delete in the Actions column (return null for none)
 */
 export default function CrudPage({
   noun, rows, columns, fields, searchText, onAdd, onEdit, onDelete,
-  validate, canDelete, deleteNote, nameOf = (r) => r.name, bulk, groupBy, notify,
+  validate, canDelete, deleteNote, nameOf = (r) => r.name, bulk, groupBy, notify, extraActions,
 }) {
   const ui = useGroups(false);
   const [query, setQuery] = useState('');
@@ -148,6 +149,7 @@ export default function CrudPage({
               {columns.map((c) => <td key={c.label}>{c.render(row)}</td>)}
               <td>
                 <div className="actions-cell">
+                  {extraActions?.(row)}
                   <button className="action-edit" title="Edit" aria-label={`Edit ${nameOf(row)}`} onClick={() => open('edit', row)}><Edit2 size={16} /></button>
                   <button className="action-delete" title="Delete" aria-label={`Delete ${nameOf(row)}`} onClick={() => open('delete', row)}><Trash2 size={16} /></button>
                 </div>

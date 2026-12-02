@@ -11,6 +11,8 @@ const toStudent = (s, email) => ({
   id: s._id, studentNo: s.studentNo, name: s.name, firstName: s.firstName || '', middleName: s.middleName || '',
   lastName: s.lastName || '', email: s.email ?? email ?? '',
   phone: s.phone || '', dob: s.dob ? s.dob.slice(0, 10) : '', program: s.program,
+  resetRequested: !!s.resetRequestedAt, // the student tapped "Forgot password?" (the server hides expired requests)
+  resetRequestedAt: s.resetRequestedAt || null,
 });
 const toProfessor = (p) => ({
   id: p._id, name: p.name, firstName: p.firstName || '', middleName: p.middleName || '', lastName: p.lastName || '', email: p.email,
@@ -145,6 +147,9 @@ export function useDB(session) {
     addStudents: run((list) => api.post('/students/bulk', { students: list })),
     editStudent: run((id, v) => api.put(`/students/${id}`, v)),
     removeStudent: run((id) => api.del(`/students/${id}`)),
+    // Only works while the student has asked for a reset. Returns { tempPassword } (shown once).
+    resetStudentPassword: run((id) => api.put(`/students/${id}/reset-password`, {})),
+    dismissResetRequest: run((id) => api.del(`/students/${id}/reset-request`)),
 
     // Student (own account)
     updateMyProfile: run((v) => api.put('/students/me', v)),

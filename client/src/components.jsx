@@ -2,19 +2,21 @@ import { useEffect, useState } from 'react';
 import { X, LogOut, Moon, Sun, ChevronDown, Plus, LayoutGrid, Bell } from 'lucide-react';
 import { DAYS, dayShort, timeRange, sortMeetings, timeAgo } from './data';
 
-export function Modal({ title, onClose, wide, children }) {
+// locked: the pop-up can only be closed by its own buttons (used when closing would lose something, like a one-time password).
+export function Modal({ title, onClose, wide, locked, children }) {
   useEffect(() => {
+    if (locked) return undefined;
     const onKey = (e) => e.key === 'Escape' && onClose();
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [onClose]);
+  }, [onClose, locked]);
 
   return (
-    <div className="modal-overlay" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
+    <div className="modal-overlay" onMouseDown={(e) => !locked && e.target === e.currentTarget && onClose()}>
       <div className={`modal-content ${wide ? 'wide' : ''}`} role="dialog" aria-modal="true" aria-label={title}>
         <div className="modal-header">
           <h2>{title}</h2>
-          <button type="button" className="close-btn" onClick={onClose} aria-label="Close"><X size={20} /></button>
+          {!locked && <button type="button" className="close-btn" onClick={onClose} aria-label="Close"><X size={20} /></button>}
         </div>
         {children}
       </div>

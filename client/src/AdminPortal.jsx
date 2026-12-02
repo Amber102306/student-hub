@@ -1,14 +1,17 @@
 import { useState } from 'react';
 import {
-  LayoutDashboard, Users, BookOpen, Book, GraduationCap, ClipboardCheck, Award, Check, X, Edit2, Search, Archive,
+  LayoutDashboard, Users, BookOpen, Book, GraduationCap, ClipboardCheck, Award, Check, X, Edit2, Search, Archive, KeyRound, Copy,
 } from 'lucide-react';
 import ArchivePage from './ArchivePage';
 import { Shell, PageHeader, Badge, StatCard, Modal, ConfirmModal, Field, EmptyState, Meetings, Group, GroupToolbar, useGroups } from './components';
 import CrudPage from './CrudPage';
 import {
   PROGRAMS, DAYS, ADMIN, SECTION_RE, toMin, timeRange, meetingsOverlap, classesOverlap, fmtDate, fmtUnits,
-  gradeOf, finalRating, remarkOf, pct, loadPage, savePage,
+  gradeOf, finalRating, remarkOf, pct, loadPage, savePage, timeAgo,
 } from './data';
+
+// A "Forgot password?" request expires after this many days. Keep it the same as RESET_REQUEST_DAYS on the server.
+const RESET_EXPIRY_DAYS = 3;
 
 const PHONE_RE = /^\+?[0-9 -]{7,15}$/;
 const NAME_RE = /^[\p{L}][\p{L} .'-]*$/u;
@@ -38,6 +41,7 @@ export default function AdminPortal({ db, theme, toggleTheme, onLogout, notify }
   const [page, setPageState] = useState(() => loadPage('admin', PAGES));
   const setPage = (p) => { setPageState(p); savePage('admin', p); }; // a refresh stays on the same page
   const [removeTarget, setRemoveTarget] = useState(null);
+  const [resetTarget, setResetTarget] = useState(null); // the student whose password is being reset
 
   const course = (id) => db.courses.find((c) => c.id === id);
   const professor = (id) => db.professors.find((p) => p.id === id);
@@ -54,7 +58,7 @@ export default function AdminPortal({ db, theme, toggleTheme, onLogout, notify }
       items: [
         { key: 'classes', label: 'Classes', icon: BookOpen },
         { key: 'professors', label: 'Professors', icon: Users },
-        { key: 'students', label: 'Students', icon: GraduationCap },
+        { key: 'students', label: 'Students', icon: GraduationCap, count: db.students.filter((s) => s.resetRequested).length },
         { key: 'courses', label: 'Courses', icon: Book },
       ],
     },
@@ -312,12 +316,35 @@ export default function AdminPortal({ db, theme, toggleTheme, onLogout, notify }
             ]}
             columns={[
               { label: 'Student No.', render: (s) => s.studentNo },
-              { label: 'Name', render: (s) => s.name },
+              {
+                label: 'Name',
+                render: (s) => (
+                  <>
+                    {s.name}
+                    {s.resetRequested && <span className="stat-badge badge-yellow reset-tag"><KeyRound size={12} /> Reset requested</span>}
+                  </>
+                ),
+              },
               { label: 'Email', render: (s) => s.email },
               { label: 'Phone', render: (s) => s.phone || '—' },
               { label: 'Date of Birth', render: (s) => fmtDate(s.dob) },
             ]}
-            groupBy={{ keyOf: (s) => s.program, title: (p) => p }}
+            groupBy={{
+              keyOf: (s) => s.program, title: (p) => p,
+              meta: (key, list) => {
+                const n = list.filter((s) => s.resetRequested).length;
+                return (
+                  <>
+                    {n > 0 && <span className="stat-badge badge-yellow">{n} password reset{n > 1 ? 's' : ''}</span>}
+                    <span className="count-pill">{list.length}</span>
+                  </>
+                );
+              },
+            }}
+            // The reset button only exists while the student has used "Forgot password?"
+            extraActions={(s) => s.resetRequested && (
+              <button className="action-reset" title="Reset password" aria-label={`Reset password of ${s.name}`} onClick={() => setResetTarget(s)}><KeyRound size={16} /></button>
+            )}
             validate={validateStudent}
             onAdd={db.addStudent}
             onEdit={db.editStudent}
@@ -395,6 +422,16 @@ export default function AdminPortal({ db, theme, toggleTheme, onLogout, notify }
     >
       <PageHeader title={title} />
       {renderPage()}
+      {resetTarget && (
+        <ResetPasswordModal
+          student={resetTarget}
+          reset={db.resetStudentPassword}
+          dismiss={db.dismissResetRequest}
+          notify={notify}
+          onClose={() => setResetTarget(null)}
+        />
+      )}
+
       {removeTarget && (
         <ConfirmModal
           title="Remove Student" confirmLabel="Remove"
@@ -698,5 +735,88 @@ function RegActions({ r, enroll, reject, remove }) {
         <button className="btn-danger btn-sm" disabled={busy} onClick={() => run(reject)}><X size={14} /> Reject</button>
       )}
     </div>
+  );
+}
+
+// ---------------- Reset a student's password ----------------
+// Step 1: the admin confirms. Step 2: the temporary password is shown ONCE. The pop-up is locked
+// in step 2 so it cannot be closed by accident (the password cannot be shown again).
+function ResetPasswordModal({ student, reset, dismiss, notify, onClose }) {
+  const [tempPassword, setTempPassword] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  const [copied, setCopied] = useState(false);
+
+  const confirm = async () => {
+    setBusy(true);
+    setError('');
+    try {
+      const res = await reset(student.id);
+      setTempPassword(res.tempPassword);
+    } catch (err) {
+      setError(err.message);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const dismissRequest = async () => {
+    setBusy(true);
+    setError('');
+    try {
+      await dismiss(student.id);
+      notify('Reset request dismissed.');
+      onClose();
+    } catch (err) {
+      setError(err.message);
+      setBusy(false);
+    }
+  };
+
+  const copy = async () => {
+    try {
+      await navigator.clipboard.writeText(tempPassword);
+      setCopied(true);
+      setTimeout(() => setCopied(false), 1800);
+    } catch { /* the password is on screen, so it can still be typed */ }
+  };
+
+  if (tempPassword) {
+    return (
+      <Modal title="Temporary Password" onClose={onClose} locked>
+        <p>Give this password to <strong>{student.name}</strong>. They must choose a new one when they log in.</p>
+        <div className="temp-password">
+          <code aria-label="Temporary password">{tempPassword}</code>
+          <button type="button" className="btn-secondary btn-sm" onClick={copy}>
+            {copied ? <><Check size={14} /> Copied</> : <><Copy size={14} /> Copy</>}
+          </button>
+        </div>
+        <p className="form-hint">This is shown only once. It is not saved anywhere readable, so write it down or copy it before you close this window.</p>
+        <div className="modal-actions"><button type="button" className="btn-primary" onClick={onClose}>Done</button></div>
+      </Modal>
+    );
+  }
+
+  return (
+    <Modal title="Reset Password" onClose={onClose}>
+      {error && <div className="form-error" role="alert">{error}</div>}
+      <p>Reset the password of <strong>{student.name}</strong> ({student.studentNo})?</p>
+      {student.resetRequestedAt && (
+        <p className="form-hint">Requested {timeAgo(student.resetRequestedAt)}. Requests expire after {RESET_EXPIRY_DAYS} days.</p>
+      )}
+      <ul className="reset-points">
+        <li>Only continue after you are sure this is really the student, for example by checking their school ID.</li>
+        <li>A random temporary password is made. Their old password stops working right away.</li>
+        <li>Any device where they are still logged in is signed out.</li>
+      </ul>
+      <div className="reset-dismiss">
+        <span>Not the real student?</span>
+        <button type="button" className="link-btn" onClick={dismissRequest} disabled={busy}>Dismiss this request</button>
+      </div>
+      <div className="modal-actions">
+        <button type="button" className="btn-cancel" onClick={onClose}>Cancel</button>
+        <button type="button" className="btn-primary" onClick={confirm} disabled={busy}>{busy ? 'Resetting...' : 'Reset Password'}</button>
+      </div>
+    </Modal>
   );
 }

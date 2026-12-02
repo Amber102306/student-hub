@@ -1397,3 +1397,106 @@ tbody tr { transition: background-color 0.15s; }
 @media print {
   *, *::before, *::after { animation: none !important; transition: none !important; }
 }
+
+
+/* =====================================================================
+   Password reset (login "Forgot password?" + admin reset)
+   ===================================================================== */
+.forgot-link {
+  align-self: flex-end;
+  margin-top: 0.55rem;
+  background: none;
+  border: none;
+  padding: 0;
+  font-size: 0.82rem;
+  font-weight: 500;
+  color: var(--btn-primary-bg);
+  cursor: pointer;
+}
+.forgot-link:hover { text-decoration: underline; }
+.forgot-back {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.4rem;
+  width: 100%;
+  margin-top: 1.25rem;
+  background: none;
+  border: none;
+  font-size: 0.85rem;
+  font-weight: 500;
+  color: var(--text-muted);
+  cursor: pointer;
+}
+.forgot-back:hover { color: var(--text-main); }
+.forgot-sent { text-align: center; }
+.forgot-sent-icon {
+  width: 64px; height: 64px;
+  margin: 0 auto 1.25rem;
+  border-radius: 50%;
+  display: flex; align-items: center; justify-content: center;
+  background: var(--grad-soft);
+  color: var(--btn-primary-bg);
+  box-shadow: inset 0 0 0 1px var(--border-color);
+}
+.forgot-sent .login-subtitle { line-height: 1.6; }
+
+/* Admin: reset button (only on rows with a request) and the tag next to the name */
+.reset-tag {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+  margin-left: 0.6rem;
+  vertical-align: middle;
+}
+.action-reset {
+  background: linear-gradient(135deg, #fef3c7, #fde68a);
+  color: #92400e;
+  border: 1px solid #fcd34d;
+  border-radius: 8px;
+  padding: 0.35rem;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  box-shadow: var(--shadow-sm);
+  transition: transform 0.15s, box-shadow 0.2s;
+}
+.action-reset:hover { transform: translateY(-1px); box-shadow: var(--shadow-md); }
+[data-theme="dark"] .action-reset { background: rgba(250, 204, 21, 0.14); color: #fde047; border-color: rgba(250, 204, 21, 0.35); }
+
+.reset-points { margin: 0.85rem 0 0; padding-left: 1.2rem; display: flex; flex-direction: column; gap: 0.4rem; font-size: 0.9rem; color: var(--text-muted); }
+
+.temp-password {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  margin: 1.1rem 0 0.6rem;
+  padding: 1rem 1.1rem;
+  border-radius: var(--radius-md);
+  background: var(--grad-soft);
+  border: 1px dashed var(--btn-primary-bg);
+}
+.temp-password code {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 1.5rem;
+  font-weight: 700;
+  letter-spacing: 0.12em;
+  color: var(--text-main);
+  user-select: all;
+}
+
+.reset-dismiss {
+  display: flex;
+  align-items: center;
+  gap: 0.35rem;
+  margin-top: 1.1rem;
+  padding-top: 0.9rem;
+  border-top: 1px solid var(--border-color);
+  font-size: 0.85rem;
+  color: var(--text-muted);
+}
+.reset-dismiss .link-btn { margin-left: 0; font-weight: 600; color: var(--danger-soft-text); }
+[data-theme="dark"] .reset-dismiss .link-btn { color: #fca5a5; }
+.reset-dismiss .link-btn:disabled { opacity: 0.5; cursor: not-allowed; text-decoration: none; }
