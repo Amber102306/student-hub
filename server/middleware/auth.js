@@ -7,9 +7,11 @@ export const protect = async (req, res, next) => {
   const token = header.startsWith('Bearer ') ? header.slice(7) : null;
   if (!token) return res.status(401).json({ message: 'Please log in.' });
   try {
-    const { id } = jwt.verify(token, process.env.JWT_SECRET);
+    const { id, iat } = jwt.verify(token, process.env.JWT_SECRET);
     const user = await User.findById(id).select('-passwordHash');
     if (!user) throw new Error('no user');
+    // The admin reset this password, so older logins (tokens made before the reset) stop working.
+    if (user.passwordResetAt && iat < Math.floor(user.passwordResetAt.getTime() / 1000)) throw new Error('old session');
     req.user = user;
     // Default password still in use: only the /api/auth routes work until it is changed.
     if (user.mustChangePassword && !req.baseUrl.endsWith('/auth'))

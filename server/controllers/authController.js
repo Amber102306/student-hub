@@ -5,7 +5,8 @@ import Student from '../models/Student.js';
 import asyncHandler from '../utils/asyncHandler.js';
 import HttpError from '../utils/httpError.js';
 import { DEFAULT_PASSWORD } from '../utils/constants.js';
-import { passwordProblem } from '../utils/password.js';
+import { passwordProblem, resetRequestOpen } from '../utils/password.js';
+import { notifyAdmins } from '../utils/notify.js';
 
 const sign = (user) => jwt.sign({ id: user._id }, process.env.JWT_SECRET, { expiresIn: '7d' });
 
@@ -23,7 +24,24 @@ export const login = asyncHandler(async (req, res) => {
   const data = await payload(user);
   if (user.role === 'student' && (!data.student || data.student.deletedAt))
     throw new HttpError(403, 'This account is not active. Please contact the admin.');
+  // They remembered their password, so any open reset request is no longer needed.
+  if (user.resetRequestedAt) await User.updateOne({ _id: user._id }, { $unset: { resetRequestedAt: 1 } });
   res.json({ token: sign(user), ...data });
+});
+
+// POST /api/auth/forgot-password  (no login needed)
+// The student asks the admin to reset the password. The answer is always the same, so nobody
+// can use this to find out which emails exist. The admin is notified once per open request.
+export const forgotPassword = asyncHandler(async (req, res) => {
+  const email = String(req.body.email || '').toLowerCase().trim();
+  const user = email ? await User.findOne({ email, role: 'student' }) : null;
+  const student = user ? await Student.findOne({ userId: user._id }) : null;
+  if (user && student && !student.deletedAt && !resetRequestOpen(user.resetRequestedAt)) {
+    user.resetRequestedAt = new Date();
+    await user.save();
+    await notifyAdmins(`${student.name} forgot their password and needs a reset.`, 'students');
+  }
+  res.json({ message: 'If this account exists, the admin has been notified.' });
 });
 
 // GET /api/auth/me
