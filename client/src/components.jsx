@@ -318,7 +318,7 @@ export function Shell({ brand, headerTitle, notifications, onReadNotifications, 
           <button className="logout-btn" onClick={onLogout}><LogOut size={18} /> Logout</button>
         </div>
       </aside>
-      <main className="main-content">{children}</main>
+      <main className="main-content"><div key={String(active)} className="page-enter">{children}</div></main>
     </div>
   </>
   );
