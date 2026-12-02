@@ -10,6 +10,8 @@ import courseRoutes from './routes/courseRoutes.js';
 import classRoutes from './routes/classRoutes.js';
 import registrationRoutes from './routes/registrationRoutes.js';
 import gradeRoutes from './routes/gradeRoutes.js';
+import archiveRoutes from './routes/archiveRoutes.js';
+import notificationRoutes from './routes/notificationRoutes.js';
 
 const app = express();
 app.use(cors({ origin: process.env.CLIENT_URL }));
@@ -23,6 +25,8 @@ app.use('/api/courses', courseRoutes);
 app.use('/api/classes', classRoutes);
 app.use('/api/registrations', registrationRoutes);
 app.use('/api/grades', gradeRoutes);
+app.use('/api/archive', archiveRoutes);
+app.use('/api/notifications', notificationRoutes);
 
 app.use(notFound);
 app.use(errorHandler);

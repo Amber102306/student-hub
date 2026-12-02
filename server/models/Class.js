@@ -22,6 +22,13 @@ const classSchema = new mongoose.Schema({
     type: String, required: [true, 'Section is required.'], uppercase: true, trim: true,
     match: [SECTION_RE, 'Section must be 3 letters and 3 numbers, like COM241 or COM242.'],
   },
+  // How many students can be enrolled. Pending requests do not use a slot, approved ones do.
+  slots: {
+    type: Number, default: 30,
+    min: [1, 'Slots must be from 1 to 200.'], max: [200, 'Slots must be from 1 to 200.'],
+    validate: { validator: Number.isInteger, message: 'Slots must be a whole number.' },
+  },
+  deletedAt: { type: Date, default: null }, // set = in the Archive
   meetings: {
     type: [meetingSchema],
     validate: { validator: (a) => a.length > 0, message: 'Add at least one time slot.' },
@@ -40,3 +47,4 @@ classSchema.pre('validate', function (next) {
 });
 
 export default mongoose.model('Class', classSchema);
+

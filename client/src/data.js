@@ -1,11 +1,11 @@
 // ---------- Constants ----------
 // Demo hints for the login screen only.
-export const ADMIN = { email: 'admin@national-u.edu.ph', password: 'admin123', name: 'Administrator' };
-export const DEMO_STUDENT = { email: 'udaundobb@students.national-u.edu.ph', password: 'student123' };
+export const ADMIN = { email: 'admin@national-u.edu.ph', password: 'Admin123', name: 'Administrator' };
+export const DEMO_STUDENT = { email: 'udaundobb@students.national-u.edu.ph', password: 'Student123' };
 export const DEFAULT_PASSWORD = 'Welcome123';
 
-export const DAYS = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
-const DAY_NUM = { Monday: 1, Tuesday: 2, Wednesday: 3, Thursday: 4, Friday: 5, Saturday: 6 };
+export const DAYS = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
+const DAY_NUM = { Sunday: 0, Monday: 1, Tuesday: 2, Wednesday: 3, Thursday: 4, Friday: 5, Saturday: 6 };
 export const dayShort = (d) => d.slice(0, 3);
 
 // Placeholder list. Change it to your school's real programs.
@@ -15,6 +15,17 @@ export const MAX_UNITS = 24;
 export const SECTION_RE = /^[A-Z]{3}\d{3}$/;
 
 // ---------- Helpers ----------
+// Remembers the current page in this tab, so a refresh stays on the same page.
+export const loadPage = (key, valid, fallback = 'dashboard') => {
+  try {
+    const p = sessionStorage.getItem(`page_${key}`);
+    return valid.includes(p) ? p : fallback;
+  } catch { return fallback; }
+};
+export const savePage = (key, page) => {
+  try { sessionStorage.setItem(`page_${key}`, page); } catch { /* ignore */ }
+};
+
 export const uid = () => Math.random().toString(36).slice(2, 9);
 
 export const toMin = (t) => {
@@ -73,3 +84,24 @@ export const finalRating = (g) =>
   g && g.midterm !== '' && g.finals !== '' ? (Number(g.midterm) + Number(g.finals)) / 2 : null;
 
 export const remarkOf = (rating) => (rating == null ? null : rating <= 3 ? 'passed' : 'failed');
+
+// "5 min ago", "2 hr ago", "3 days ago"
+export const timeAgo = (iso) => {
+  const mins = Math.max(0, Math.round((Date.now() - new Date(iso).getTime()) / 60000));
+  if (mins < 1) return 'Just now';
+  if (mins < 60) return `${mins} min ago`;
+  if (mins < 1440) return `${Math.round(mins / 60)} hr ago`;
+  const days = Math.round(mins / 1440);
+  return days < 30 ? `${days} day${days === 1 ? '' : 's'} ago` : fmtDate(iso.slice(0, 10));
+};
+
+// Same rule as the server: 8+ characters, an uppercase letter, a lowercase letter, and a number or symbol.
+export const PASSWORD_HINT = 'At least 8 characters, with an uppercase letter, a lowercase letter, and a number or symbol.';
+export const passwordProblem = (pw = '') => {
+  if (pw.length < 8) return 'New password must have at least 8 characters.';
+  if (pw.length > 72) return 'New password must have at most 72 characters.';
+  if (!/[a-z]/.test(pw)) return 'New password needs a lowercase letter.';
+  if (!/[A-Z]/.test(pw)) return 'New password needs an uppercase letter.';
+  if (!/[^A-Za-z]/.test(pw)) return 'New password needs a number or a symbol.';
+  return null;
+};

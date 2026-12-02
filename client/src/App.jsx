@@ -2,6 +2,7 @@ import { useState, useEffect, useCallback } from 'react';
 import { useDB, buildSession } from './store';
 import { api, getToken, setToken, setAuthFailHandler } from './api';
 import Login from './Login';
+import ChangePasswordScreen from './ChangePasswordScreen';
 import AdminPortal from './AdminPortal';
 import StudentPortal from './StudentPortal';
 
@@ -61,6 +62,14 @@ export default function App() {
         </div>
       </div>
     );
+  } else if (session?.user.mustChangePassword) {
+    // First login with the default password: the user must pick a new one before anything else.
+    screen = (
+      <ChangePasswordScreen
+        onDone={() => setSession((s) => ({ ...s, user: { ...s.user, mustChangePassword: false } }))}
+        onLogout={logout} notify={notify}
+      />
+    );
   } else if (!session || (session.role === 'student' && !student)) {
     screen = <Login theme={theme} toggleTheme={toggleTheme} onLogin={setSession} notify={notify} />;
   } else if (session.role === 'admin') {
@@ -76,3 +85,4 @@ export default function App() {
     </>
   );
 }
+

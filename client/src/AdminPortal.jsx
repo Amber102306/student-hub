@@ -1,20 +1,43 @@
 import { useState } from 'react';
 import {
-  LayoutDashboard, Users, BookOpen, Book, GraduationCap, ClipboardCheck, Award, Check, X, Edit2, Search,
+  LayoutDashboard, Users, BookOpen, Book, GraduationCap, ClipboardCheck, Award, Check, X, Edit2, Search, Archive,
 } from 'lucide-react';
-import { Shell, PageHeader, Badge, Modal, Field, EmptyState, Meetings, Group, GroupToolbar, useGroups } from './components';
+import ArchivePage from './ArchivePage';
+import { Shell, PageHeader, Badge, StatCard, Modal, ConfirmModal, Field, EmptyState, Meetings, Group, GroupToolbar, useGroups } from './components';
 import CrudPage from './CrudPage';
 import {
   PROGRAMS, DAYS, ADMIN, SECTION_RE, toMin, timeRange, meetingsOverlap, classesOverlap, fmtDate, fmtUnits,
-  gradeOf, finalRating, remarkOf, pct,
+  gradeOf, finalRating, remarkOf, pct, loadPage, savePage,
 } from './data';
 
-const EMAIL_RE = /^\S+@\S+\.\S+$/;
 const PHONE_RE = /^\+?[0-9 -]{7,15}$/;
+const NAME_RE = /^[\p{L}][\p{L} .'-]*$/u;
+
+// Same 3 name inputs for students and professors.
+const nameFields = () => [
+  { name: 'firstName', label: 'First Name' },
+  { name: 'middleName', label: 'Middle Name', optional: true },
+  { name: 'lastName', label: 'Last Name' },
+];
+const checkName = (v) => {
+  if (!v.firstName) return 'First name is required.';
+  if (!v.lastName) return 'Last name is required.';
+  for (const [label, val] of [['First name', v.firstName], ['Middle name', v.middleName], ['Last name', v.lastName]])
+    if (val && !NAME_RE.test(val)) return `${label} can only have letters, spaces, dots, hyphens and apostrophes.`;
+  return null;
+};
+// How many of these students have a posted grade in the course.
+const gradedIn = (db, studentIds, courseId) =>
+  studentIds.filter((id) => { const g = gradeOf(db.grades, id, courseId); return g && (g.midterm !== '' || g.finals !== ''); }).length;
+
+const PAGES = ['dashboard', 'classes', 'professors', 'students', 'courses', 'registrations', 'grades', 'archive'];
+
 const opts = (list, label) => list.map((x) => ({ value: x.id, label: label(x) }));
 
 export default function AdminPortal({ db, theme, toggleTheme, onLogout, notify }) {
-  const [page, setPage] = useState('dashboard');
+  const [page, setPageState] = useState(() => loadPage('admin', PAGES));
+  const setPage = (p) => { setPageState(p); savePage('admin', p); }; // a refresh stays on the same page
+  const [removeTarget, setRemoveTarget] = useState(null);
 
   const course = (id) => db.courses.find((c) => c.id === id);
   const professor = (id) => db.professors.find((p) => p.id === id);
@@ -42,6 +65,7 @@ export default function AdminPortal({ db, theme, toggleTheme, onLogout, notify }
         { key: 'grades', label: 'Grades', icon: Award },
       ],
     },
+    { items: [{ key: 'archive', label: 'Archive', icon: Archive }] },
   ];
   const title = sections.flatMap((s) => s.items).find((i) => i.key === page).label;
 
@@ -69,11 +93,20 @@ export default function AdminPortal({ db, theme, toggleTheme, onLogout, notify }
     }
   };
 
+  const confirmRemove = async () => {
+    try {
+      await db.dropReg(removeTarget.id);
+      notify('Student removed from the class.');
+    } catch (err) {
+      notify(err.message, 'error');
+    }
+    setRemoveTarget(null);
+  };
+
   // ----- Validation -----
-  const validateStudent = (v, row, batch = []) => {
-    if (!EMAIL_RE.test(v.email)) return 'Enter a valid email address.';
-    if ([...db.students, ...batch].some((s) => s.id !== row?.id && s.email.toLowerCase() === v.email.toLowerCase()))
-      return 'That email is already used by another student.';
+  const validateStudent = (v) => {
+    const nameErr = checkName(v);
+    if (nameErr) return nameErr;
     if (v.phone && !PHONE_RE.test(v.phone)) return 'Phone must have 7 to 15 digits.';
     if (v.dob && (!/^\d{4}-\d{2}-\d{2}$/.test(v.dob) || new Date(v.dob) > new Date()))
       return 'Date of birth must be a past date (YYYY-MM-DD).';
@@ -81,12 +114,7 @@ export default function AdminPortal({ db, theme, toggleTheme, onLogout, notify }
     return null;
   };
 
-  const validateProfessor = (v, row, batch = []) => {
-    if (!EMAIL_RE.test(v.email)) return 'Enter a valid email address.';
-    if ([...db.professors, ...batch].some((p) => p.id !== row?.id && p.email.toLowerCase() === v.email.toLowerCase()))
-      return 'That email is already used by another professor.';
-    return null;
-  };
+  const validateProfessor = (v) => checkName(v);
 
   const validateCourse = (v, row, batch = []) => {
     if ([...db.courses, ...batch].some((c) => c.id !== row?.id && c.code.toLowerCase() === v.code.toLowerCase()))
@@ -97,6 +125,9 @@ export default function AdminPortal({ db, theme, toggleTheme, onLogout, notify }
 
   const validateClass = (v, row) => {
     const section = v.section.toUpperCase();
+    const slots = Number(v.slots);
+    if (!Number.isInteger(slots) || slots < 1 || slots > 200) return 'Slots must be a whole number from 1 to 200.';
+    if (row && slots < enrolledCount(row.id)) return `Slots cannot be lower than the ${enrolledCount(row.id)} student(s) already enrolled.`;
     if (!SECTION_RE.test(section)) return 'Section must be 3 letters and 3 numbers, like COM241 or COM242.';
     if (!v.meetings.length) return 'Add at least one time slot.';
     for (const m of v.meetings) {
@@ -125,6 +156,7 @@ export default function AdminPortal({ db, theme, toggleTheme, onLogout, notify }
   const normClass = (v) => ({
     ...v,
     section: v.section.toUpperCase(),
+    slots: Number(v.slots),
     meetings: v.meetings.map((m) => ({ ...m, room: m.room.trim() })),
   });
 
@@ -135,19 +167,21 @@ export default function AdminPortal({ db, theme, toggleTheme, onLogout, notify }
         const allMeetings = db.classes.flatMap((c) => c.meetings);
         const perDay = DAYS.map((d) => ({ d, n: allMeetings.filter((m) => m.day === d).length }));
         const max = Math.max(1, ...perDay.map((x) => x.n));
+        // Enrolled students who still have no final rating.
+        const toGrade = db.registrations.filter((r) => r.status === 'enrolled' && finalRating(gradeOf(db.grades, r.studentId, cls(r.classId)?.courseId)) == null).length;
         return (
           <>
             <div className="stats-grid">
-              <div className="stat-card"><p className="stat-label">Students</p><div className="stat-value">{db.students.length}</div></div>
-              <div className="stat-card"><p className="stat-label">Professors</p><div className="stat-value">{db.professors.length}</div></div>
-              <div className="stat-card"><p className="stat-label">Courses</p><div className="stat-value">{db.courses.length}</div></div>
-              <div className="stat-card clickable" role="button" tabIndex={0} onClick={() => setPage('registrations')} onKeyDown={(e) => e.key === 'Enter' && setPage('registrations')}>
-                <p className="stat-label">Pending Registrations</p>
-                <div className="stat-value">
-                  {pending.length}
-                  <Badge status={pending.length ? 'pending' : 'enrolled'}>{pending.length ? 'Review now' : 'All clear'}</Badge>
-                </div>
-              </div>
+              <StatCard label="Students" onClick={() => setPage('students')}>{db.students.length}</StatCard>
+              <StatCard label="Classes" onClick={() => setPage('classes')}>{db.classes.length}</StatCard>
+              <StatCard label="Pending Registrations" onClick={() => setPage('registrations')}>
+                {pending.length}
+                <Badge status={pending.length ? 'pending' : 'enrolled'}>{pending.length ? 'Review now' : 'All clear'}</Badge>
+              </StatCard>
+              <StatCard label="Grades To Enter" onClick={() => setPage('grades')}>
+                {toGrade}
+                <Badge status={toGrade ? 'pending' : 'enrolled'}>{toGrade ? 'Needs final rating' : 'All done'}</Badge>
+              </StatCard>
             </div>
 
             <div className="dashboard-columns">
@@ -202,6 +236,7 @@ export default function AdminPortal({ db, theme, toggleTheme, onLogout, notify }
               { name: 'courseId', label: 'Course', type: 'select', options: opts(db.courses, (c) => `${c.code} - ${c.description}`) },
               { name: 'section', label: 'Section', placeholder: 'COM241', hint: 'Examples: COM241, COM242' },
               { name: 'professorId', label: 'Professor', type: 'select', options: opts(db.professors, (p) => p.name) },
+              { name: 'slots', label: 'Slots', type: 'number', min: 1, max: 200, step: 1, default: 30 },
               {
                 name: 'meetings', label: 'Schedule', type: 'meetings',
                 default: [{ day: 'Monday', start: '', end: '', room: '' }],
@@ -212,7 +247,7 @@ export default function AdminPortal({ db, theme, toggleTheme, onLogout, notify }
               { label: 'Section', render: (c) => <strong>{c.section}</strong> },
               { label: 'Schedule', render: (c) => <Meetings meetings={c.meetings} /> },
               { label: 'Professor', render: (c) => professor(c.professorId)?.name },
-              { label: 'Enrolled', render: (c) => enrolledCount(c.id) },
+              { label: 'Slots', render: (c) => `${enrolledCount(c.id)}/${c.slots}` },
             ]}
             groupBy={{
               keyOf: (c) => c.courseId,
@@ -221,7 +256,7 @@ export default function AdminPortal({ db, theme, toggleTheme, onLogout, notify }
               meta: (id, list) => (
                 <>
                   <span className="count-pill">{list.length} section(s)</span>
-                  <span className="count-pill">{list.reduce((n, c) => n + enrolledCount(c.id), 0)} enrolled</span>
+                  <span className="count-pill">{list.reduce((n, c) => n + enrolledCount(c.id), 0)}/{list.reduce((n, c) => n + c.slots, 0)} slots</span>
                 </>
               ),
             }}
@@ -229,7 +264,11 @@ export default function AdminPortal({ db, theme, toggleTheme, onLogout, notify }
             onAdd={(v) => db.addClass(normClass(v))}
             onEdit={(id, v) => db.editClass(id, normClass(v))}
             onDelete={db.removeClass}
-            deleteNote={(c) => (enrolledCount(c.id) ? `${enrolledCount(c.id)} enrolled student(s) will lose this class.` : '')}
+            canDelete={(c) => {
+              const n = gradedIn(db, db.registrations.filter((r) => r.classId === c.id).map((r) => r.studentId), c.courseId);
+              return n ? `${n} student(s) already have grades in this class, so it cannot be deleted.` : null;
+            }}
+            deleteNote={(c) => (enrolledCount(c.id) ? `${enrolledCount(c.id)} enrolled student(s) will not see this class until it is restored.` : '')}
           />
         );
 
@@ -238,10 +277,7 @@ export default function AdminPortal({ db, theme, toggleTheme, onLogout, notify }
           <CrudPage
             noun="Professor" notify={notify} rows={db.professors}
             searchText={(p) => `${p.name} ${p.email}`}
-            fields={[
-              { name: 'name', label: 'Full Name', placeholder: 'Juan A. Dela Cruz' },
-              { name: 'email', label: 'School Email', type: 'email' },
-            ]}
+            fields={nameFields()}
             columns={[
               { label: 'Name', render: (p) => p.name },
               { label: 'Email', render: (p) => p.email },
@@ -255,7 +291,11 @@ export default function AdminPortal({ db, theme, toggleTheme, onLogout, notify }
               const n = db.classes.filter((c) => c.professorId === p.id).length;
               return n ? `${p.name} still teaches ${n} class(es). Reassign or delete those classes first.` : null;
             }}
-            bulk={{ fields: ['name', 'email'], hint: 'Full Name, Email', onImport: db.addProfessors }}
+            bulk={{
+              fields: ['firstName', 'middleName', 'lastName'],
+              hint: 'First Name, Middle Name, Last Name',
+              onImport: db.addProfessors,
+            }}
           />
         );
 
@@ -265,8 +305,7 @@ export default function AdminPortal({ db, theme, toggleTheme, onLogout, notify }
             noun="Student" notify={notify} rows={db.students}
             searchText={(s) => `${s.name} ${s.studentNo} ${s.email} ${s.phone} ${s.program}`}
             fields={[
-              { name: 'name', label: 'Full Name' },
-              { name: 'email', label: 'School Email', type: 'email' },
+              ...nameFields(),
               { name: 'phone', label: 'Phone', optional: true, placeholder: '+639171234567' },
               { name: 'dob', label: 'Date of Birth', type: 'date', optional: true },
               { name: 'program', label: 'Program', type: 'select', default: PROGRAMS[0], options: PROGRAMS.map((p) => ({ value: p, label: p })) },
@@ -285,12 +324,12 @@ export default function AdminPortal({ db, theme, toggleTheme, onLogout, notify }
             onDelete={db.removeStudent}
             deleteNote={(s) => {
               const n = db.registrations.filter((r) => r.studentId === s.id).length;
-              return n ? `Their ${n} registration(s) and grades will be removed too.` : '';
+              return n ? 'They cannot log in until restored. Their registrations and grades are kept.' : '';
             }}
             bulk={{
-              fields: ['name', 'email', 'phone', 'dob'],
-              hint: 'Full Name, Email, Phone, Date of Birth (YYYY-MM-DD)',
-              note: 'Student numbers are made automatically. The default password is Welcome123.',
+              fields: ['firstName', 'middleName', 'lastName', 'phone', 'dob'],
+              hint: 'First Name, Middle Name, Last Name, Phone, Date of Birth (YYYY-MM-DD)',
+              note: 'The default password is Welcome123. Students must change it at first login.',
               defaults: { program: PROGRAMS[0] },
               onImport: db.addStudents,
             }}
@@ -318,9 +357,13 @@ export default function AdminPortal({ db, theme, toggleTheme, onLogout, notify }
             onAdd={(v) => db.addCourse({ ...v, code: v.code.toUpperCase(), description: v.description.toUpperCase() })}
             onEdit={(id, v) => db.editCourse(id, { ...v, code: v.code.toUpperCase(), description: v.description.toUpperCase() })}
             onDelete={db.removeCourse}
+            canDelete={(c) => {
+              const n = gradedIn(db, db.students.map((s) => s.id), c.id);
+              return n ? `${n} student(s) already have grades in this course, so it cannot be deleted.` : null;
+            }}
             deleteNote={(c) => {
               const n = db.classes.filter((x) => x.courseId === c.id).length;
-              return n ? `Its ${n} class(es), registrations and grades will be removed too.` : '';
+              return n ? `Its ${n} class(es) are archived too. Registrations and grades are kept.` : '';
             }}
             bulk={{
               fields: ['code', 'description', 'units'],
@@ -331,10 +374,13 @@ export default function AdminPortal({ db, theme, toggleTheme, onLogout, notify }
         );
 
       case 'registrations':
-        return <RegistrationsPage db={db} student={student} cls={cls} course={course} professor={professor} enroll={enroll} reject={reject} />;
+        return <RegistrationsPage db={db} student={student} cls={cls} course={course} professor={professor} enroll={enroll} reject={reject} remove={setRemoveTarget} />;
 
       case 'grades':
         return <GradesPage db={db} notify={notify} />;
+
+      case 'archive':
+        return <ArchivePage db={db} notify={notify} />;
 
       default:
         return <div>Page not found</div>;
@@ -343,17 +389,25 @@ export default function AdminPortal({ db, theme, toggleTheme, onLogout, notify }
 
   return (
     <Shell
-      brand="SemLoad Admin" userLabel={ADMIN.name} sections={sections} active={page} onNav={setPage}
+      notifications={db.notifications} onReadNotifications={db.markNotificationsRead}
+      brand="SemLoad Admin" headerTitle="SEMLOAD ADMIN" userLabel={ADMIN.name} sections={sections} active={page} onNav={setPage}
       theme={theme} toggleTheme={toggleTheme} onLogout={onLogout}
     >
       <PageHeader title={title} />
       {renderPage()}
+      {removeTarget && (
+        <ConfirmModal
+          title="Remove Student" confirmLabel="Remove"
+          message={<p>Remove <strong>{student(removeTarget.studentId)?.name}</strong> from <strong>{classTitle(cls(removeTarget.classId))}</strong>? The student will be notified and can register again.</p>}
+          onConfirm={confirmRemove} onClose={() => setRemoveTarget(null)}
+        />
+      )}
     </Shell>
   );
 }
 
 // ---------------- Registrations (grouped by course) ----------------
-function RegistrationsPage({ db, student, cls, course, professor, enroll, reject }) {
+function RegistrationsPage({ db, student, cls, course, professor, enroll, reject, remove }) {
   const [tab, setTab] = useState('pending');
   const count = (st) => db.registrations.filter((r) => st === 'all' || r.status === st).length;
   const rows = db.registrations.filter((r) => tab === 'all' || r.status === tab);
@@ -370,24 +424,31 @@ function RegistrationsPage({ db, student, cls, course, professor, enroll, reject
       {/* key={tab}: groups start fresh when the tab changes. Pending groups start open. */}
       <RegistrationGroups
         key={tab} tab={tab} rows={rows} defaultOpen={tab === 'pending'}
-        student={student} cls={cls} course={course} professor={professor} enroll={enroll} reject={reject}
+        db={db} student={student} cls={cls} course={course} professor={professor} enroll={enroll} reject={reject} remove={remove}
       />
     </>
   );
 }
 
-function RegistrationGroups({ tab, rows, defaultOpen, student, cls, course, professor, enroll, reject }) {
+function RegistrationGroups({ tab, rows, defaultOpen, db, student, cls, course, professor, enroll, reject, remove }) {
   const ui = useGroups(defaultOpen);
 
+  // Course -> section -> the registrations in it
   const byCourse = {};
   rows.forEach((r) => {
     const c = cls(r.classId);
-    if (c) (byCourse[c.courseId] ||= []).push({ r, c });
+    if (!c) return;
+    const sections = (byCourse[c.courseId] ||= {});
+    (sections[c.id] ||= { c, items: [] }).items.push(r);
   });
   const groups = Object.entries(byCourse)
-    .map(([id, items]) => ({ id, course: course(id), items }))
+    .map(([id, sections]) => ({
+      id, course: course(id),
+      sections: Object.values(sections).sort((a, b) => a.c.section.localeCompare(b.c.section)),
+    }))
     .sort((a, b) => (a.course?.code || '').localeCompare(b.course?.code || ''));
-  const keys = groups.map((g) => g.id);
+  const keys = groups.flatMap((g) => [`c:${g.id}`, ...g.sections.map((x) => `k:${x.c.id}`)]);
+  const pendingIn = (items) => items.filter((r) => r.status === 'pending').length;
 
   if (!groups.length)
     return <div className="table-container"><EmptyState text={`No ${tab === 'all' ? '' : `${tab} `}registrations.`} /></div>;
@@ -400,7 +461,7 @@ function RegistrationGroups({ tab, rows, defaultOpen, student, cls, course, prof
         onCollapse={() => ui.setAll(keys, false)}
       />
       {groups.map((g) => {
-        const pendingCount = g.items.filter((x) => x.r.status === 'pending').length;
+        const all = g.sections.flatMap((x) => x.items);
         return (
           <Group
             key={g.id}
@@ -408,34 +469,48 @@ function RegistrationGroups({ tab, rows, defaultOpen, student, cls, course, prof
             subtitle={`${fmtUnits(g.course?.units ?? 0)} units`}
             meta={
               <>
-                {pendingCount > 0 && <Badge status="pending">{pendingCount} pending</Badge>}
-                <span className="count-pill">{g.items.length} total</span>
+                {tab !== 'pending' && pendingIn(all) > 0 && <Badge status="pending">{pendingIn(all)} pending</Badge>}
+                <span className="count-pill">{g.sections.length} section(s)</span>
+                <span className="count-pill">{all.length} total</span>
               </>
             }
-            open={ui.isOpen(g.id)}
-            onToggle={() => ui.toggle(g.id)}
+            open={ui.isOpen(`c:${g.id}`)}
+            onToggle={() => ui.toggle(`c:${g.id}`)}
           >
-            <div className="table-scroll">
-              <table>
-                <thead><tr><th>Student</th><th>Section</th><th>Schedule</th><th>Professor</th><th>Status</th><th>Actions</th></tr></thead>
-                <tbody>
-                  {g.items.map(({ r, c }) => (
-                    <tr key={r.id}>
-                      <td>{student(r.studentId)?.name}<br /><small className="muted">{student(r.studentId)?.studentNo}</small></td>
-                      <td>{c.section}</td>
-                      <td><Meetings meetings={c.meetings} /></td>
-                      <td>{professor(c.professorId)?.name}</td>
-                      <td><Badge status={r.status} /></td>
-                      <td>
-                      <td>
-                        <RegActions r={r} enroll={enroll} reject={reject} />
-                      </td>
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
+            {g.sections.map(({ c, items }) => {
+              const taken = db.registrations.filter((r) => r.classId === c.id && r.status === 'enrolled').length;
+              return (
+                <Group
+                  key={c.id}
+                  title={c.section}
+                  subtitle={professor(c.professorId)?.name}
+                  meta={
+                    <>
+                      {tab !== 'pending' && pendingIn(items) > 0 && <Badge status="pending">{pendingIn(items)} pending</Badge>}
+                      <span className="count-pill">{taken}/{c.slots} slots</span>
+                      <span className="count-pill">{items.length} student(s)</span>
+                    </>
+                  }
+                  open={ui.isOpen(`k:${c.id}`)}
+                  onToggle={() => ui.toggle(`k:${c.id}`)}
+                >
+                  <div className="table-scroll table-white">
+                    <table>
+                      <thead><tr><th>Student</th><th>Status</th><th>Actions</th></tr></thead>
+                      <tbody>
+                        {items.map((r) => (
+                          <tr key={r.id}>
+                            <td>{student(r.studentId)?.name}<br /><small className="muted">{student(r.studentId)?.studentNo}</small></td>
+                            <td><Badge status={r.status} /></td>
+                            <td><RegActions r={r} enroll={enroll} reject={reject} remove={remove} /></td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                </Group>
+              );
+            })}
           </Group>
         );
       })}
@@ -443,7 +518,7 @@ function RegistrationGroups({ tab, rows, defaultOpen, student, cls, course, prof
   );
 }
 
-// ---------------- Grades (grouped by student) ----------------
+// ---------------- Grades (course -> class -> students) ----------------
 function GradesPage({ db, notify }) {
   const [query, setQuery] = useState('');
   const [editing, setEditing] = useState(null);
@@ -451,50 +526,45 @@ function GradesPage({ db, notify }) {
   const [error, setError] = useState('');
   const ui = useGroups(false);
 
-  // One row per student + course the student is enrolled in.
-  const seen = new Set();
-  const rows = [];
-  db.registrations.filter((r) => r.status === 'enrolled').forEach((r) => {
-    const c = db.classes.find((x) => x.id === r.classId);
-    if (!c || seen.has(`${r.studentId}|${c.courseId}`)) return;
-    seen.add(`${r.studentId}|${c.courseId}`);
-    rows.push({
-      key: `${r.studentId}|${c.courseId}`,
-      student: db.students.find((s) => s.id === r.studentId),
-      course: db.courses.find((x) => x.id === c.courseId),
-      grade: gradeOf(db.grades, r.studentId, c.courseId),
-    });
-  });
-
   const q = query.trim().toLowerCase();
-  const shown = rows.filter((x) => !q || `${x.student?.name} ${x.student?.studentNo} ${x.course?.code} ${x.course?.description}`.toLowerCase().includes(q));
+  const has = (text) => text.toLowerCase().includes(q);
 
-  // Program -> students -> their courses
-  const byStudent = {};
-  shown.forEach((x) => { if (x.student) (byStudent[x.student.id] ||= { student: x.student, items: [] }).items.push(x); });
-
-  const gwaOf = (items) => {
-    const done = items.map((x) => ({ r: finalRating(x.grade), u: x.course?.units ?? 0 })).filter((x) => x.r != null);
-    const units = done.reduce((n, x) => n + x.u, 0);
-    return units ? done.reduce((n, x) => n + x.r * x.u, 0) / units : null;
-  };
-
-  const byProgram = {};
-  Object.values(byStudent)
-    .sort((a, b) => a.student.name.localeCompare(b.student.name))
-    .forEach((g) => (byProgram[g.student.program] ||= []).push({ ...g, gwa: gwaOf(g.items) }));
-  const programs = Object.entries(byProgram)
-    .map(([program, students]) => {
-      const gwas = students.map((x) => x.gwa).filter((v) => v != null);
-      return { program, students, avg: gwas.length ? gwas.reduce((n, v) => n + v, 0) / gwas.length : null };
+  // Course -> its classes -> the students enrolled in each class.
+  const courses = db.courses
+    .map((course) => {
+      const classes = db.classes
+        .filter((c) => c.courseId === course.id)
+        .map((c) => {
+          const professor = db.professors.find((p) => p.id === c.professorId);
+          const all = db.registrations
+            .filter((r) => r.classId === c.id && r.status === 'enrolled')
+            .map((r) => ({
+              key: r.id, course,
+              student: db.students.find((s) => s.id === r.studentId),
+              grade: gradeOf(db.grades, r.studentId, course.id),
+            }))
+            .filter((x) => x.student)
+            .sort((a, b) => a.student.name.localeCompare(b.student.name));
+          const wholeClass = !q || has(`${course.code} ${course.description} ${c.section}`);
+          const students = wholeClass ? all : all.filter((x) => has(`${x.student.name} ${x.student.studentNo}`));
+          return { cls: c, professor, students };
+        })
+        .filter((x) => x.students.length)
+        .sort((a, b) => a.cls.section.localeCompare(b.cls.section));
+      return { course, classes };
     })
-    .sort((a, b) => a.program.localeCompare(b.program));
-  const keys = programs.flatMap((p) => [`p:${p.program}`, ...p.students.map((x) => x.student.id)]);
-  const studentCount = programs.reduce((n, p) => n + p.students.length, 0);
+    .filter((x) => x.classes.length)
+    .sort((a, b) => a.course.code.localeCompare(b.course.code));
+
+  const gradedIn = (students) => students.filter((x) => finalRating(x.grade) != null).length;
+  const keys = courses.flatMap((x) => [`c:${x.course.id}`, ...x.classes.map((k) => `k:${k.cls.id}`)]);
 
   const fields = [
-    { name: 'midterm', label: 'Midterm Grade', type: 'number', min: 1, max: 5, step: 0.25, optional: true, hint: '1.00 is the best. 5.00 is the lowest.' },
-    { name: 'finals', label: 'Finals Grade', type: 'number', min: 1, max: 5, step: 0.25, optional: true },
+    { name: 'midterm', label: 'Midterm Grade', type: 'number', min: 1, max: 5, step: 0.25, optional: true, hideOptional: true, hint: '1.00 is the best. 5.00 is the lowest.' },
+    {
+      name: 'finals', label: 'Finals Grade', type: 'number', min: 1, max: 5, step: 0.25, optional: true, hideOptional: true,
+      disabled: form.midterm === '', hint: form.midterm === '' ? 'Enter the midterm grade first.' : undefined,
+    },
   ];
 
   const openEdit = (x) => {
@@ -507,6 +577,7 @@ function GradesPage({ db, notify }) {
     e.preventDefault();
     const vals = ['midterm', 'finals'].map((k) => (form[k] === '' ? '' : Number(form[k])));
     if (vals.some((v) => v !== '' && (Number.isNaN(v) || v < 1 || v > 5))) return setError('Grades must be from 1.00 to 5.00.');
+    if (vals[0] === '' && vals[1] !== '') return setError('Enter the midterm grade before the finals grade.');
     try {
       await db.saveGrade(editing.student.id, editing.course.id, vals[0], vals[1]);
       notify('Grades saved.');
@@ -522,63 +593,59 @@ function GradesPage({ db, notify }) {
     <>
       <div className="toolbar no-print">
         <div className="search-bar">
-          <input type="text" placeholder="Search student or course..." aria-label="Search grades" value={query} onChange={(e) => setQuery(e.target.value)} />
+          <input type="text" placeholder="Search course, section or student..." aria-label="Search grades" value={query} onChange={(e) => setQuery(e.target.value)} />
           <div className="btn-icon"><Search size={18} /></div>
         </div>
       </div>
 
-      {programs.length === 0 ? (
-        <div className="table-container"><EmptyState text="No enrolled students yet. Enroll a student to enter grades." /></div>
+      {courses.length === 0 ? (
+        <div className="table-container"><EmptyState text={q ? 'No results.' : 'No enrolled students yet. Enroll a student to enter grades.'} /></div>
       ) : (
         <>
           <GroupToolbar
-            label={`${studentCount} student(s) in ${programs.length} program(s)`}
+            label={`${courses.length} course(s)`}
             onExpand={() => ui.setAll(keys, true)}
             onCollapse={() => ui.setAll(keys, false)}
           />
-          {programs.map(({ program, students, avg }) => (
-            <Group
-              key={program}
-              title={program}
-              meta={
-                <>
-                  <span className="count-pill">{students.length} student(s)</span>
-                  {avg != null && <span className="count-pill">Avg GWA {avg.toFixed(2)}</span>}
-                </>
-              }
-              open={q ? true : ui.isOpen(`p:${program}`)}
-              onToggle={() => ui.toggle(`p:${program}`)}
-            >
-              {students.map(({ student: st, items, gwa }) => {
-                const graded = items.filter((x) => finalRating(x.grade) != null).length;
-                return (
+          {courses.map(({ course, classes }) => {
+            const everyone = classes.flatMap((k) => k.students);
+            return (
+              <Group
+                key={course.id}
+                title={`${course.code} - ${course.description}`}
+                subtitle={`${fmtUnits(course.units)} units`}
+                meta={
+                  <>
+                    <span className="count-pill">{classes.length} class(es)</span>
+                    <span className="count-pill">{gradedIn(everyone)}/{everyone.length} graded</span>
+                  </>
+                }
+                open={q ? true : ui.isOpen(`c:${course.id}`)}
+                onToggle={() => ui.toggle(`c:${course.id}`)}
+              >
+                {classes.map(({ cls: c, professor, students }) => (
                   <Group
-                    key={st.id}
-                    title={st.name}
-                    subtitle={st.studentNo}
-                    meta={
-                      <>
-                        <span className="count-pill">{graded}/{items.length} graded</span>
-                        {gwa != null && <span className="count-pill">GWA {gwa.toFixed(2)}</span>}
-                      </>
-                    }
-                    open={q ? true : ui.isOpen(st.id)}
-                    onToggle={() => ui.toggle(st.id)}
+                    key={c.id}
+                    title={c.section}
+                    subtitle={professor?.name}
+                    meta={<span className="count-pill">{gradedIn(students)}/{students.length} graded</span>}
+                    open={q ? true : ui.isOpen(`k:${c.id}`)}
+                    onToggle={() => ui.toggle(`k:${c.id}`)}
                   >
-                    <div className="table-scroll">
+                    <div className="table-scroll table-white">
                       <table>
-                        <thead><tr><th>Course</th><th>Midterm</th><th>Finals</th><th>Final Rating</th><th>Remarks</th><th>Actions</th></tr></thead>
+                        <thead><tr><th>Student</th><th>Midterm</th><th>Finals</th><th>Final Rating</th><th>Remarks</th><th>Actions</th></tr></thead>
                         <tbody>
-                          {items.map((x) => {
+                          {students.map((x) => {
                             const rating = finalRating(x.grade);
                             const remark = remarkOf(rating);
                             return (
                               <tr key={x.key}>
-                                <td><strong>{x.course?.code}</strong><br /><small className="muted">{x.course?.description}</small></td>
+                                <td>{x.student.name}<br /><small className="muted">{x.student.studentNo}</small></td>
                                 <td>{show(x.grade?.midterm)}</td>
                                 <td>{show(x.grade?.finals)}</td>
                                 <td><strong>{rating == null ? '—' : rating.toFixed(2)}</strong></td>
-                                <td>{remark ? <Badge status={remark} /> : '—'}</td>
+                                <td>{remark ? <Badge status={remark} /> : <span className="muted">{x.grade?.midterm !== '' && x.grade ? 'Awaiting finals' : '—'}</span>}</td>
                                 <td><div className="actions-cell"><button className="action-edit" title="Edit grades" aria-label="Edit grades" onClick={() => openEdit(x)}><Edit2 size={16} /></button></div></td>
                               </tr>
                             );
@@ -587,10 +654,10 @@ function GradesPage({ db, notify }) {
                       </table>
                     </div>
                   </Group>
-                );
-              })}
-            </Group>
-          ))}
+                ))}
+              </Group>
+            );
+          })}
         </>
       )}
 
@@ -611,18 +678,23 @@ function GradesPage({ db, notify }) {
   );
 }
 
-function RegActions({ r, enroll, reject }) {
+function RegActions({ r, enroll, reject, remove }) {
   const [busy, setBusy] = useState(false);
   const run = async (fn) => {
     setBusy(true);
     try { await fn(r); } finally { setBusy(false); }
   };
+  // Enrolled: the student can only be removed. Pending: approve or reject. Rejected: approve again.
+  if (r.status === 'enrolled')
+    return (
+      <div className="actions-cell">
+        <button className="btn-danger btn-sm" onClick={() => remove(r)}><X size={14} /> Remove</button>
+      </div>
+    );
   return (
     <div className="actions-cell">
-      {r.status !== 'enrolled' && (
-        <button className="btn-primary btn-sm" disabled={busy} onClick={() => run(enroll)}><Check size={14} /> Approve</button>
-      )}
-      {r.status !== 'rejected' && (
+      <button className="btn-primary btn-sm" disabled={busy} onClick={() => run(enroll)}><Check size={14} /> Approve</button>
+      {r.status === 'pending' && (
         <button className="btn-danger btn-sm" disabled={busy} onClick={() => run(reject)}><X size={14} /> Reject</button>
       )}
     </div>

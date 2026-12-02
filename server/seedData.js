@@ -2,13 +2,14 @@
 import { classesOverlap } from './utils/schedule.js';
 
 // ----- Professors (6) -----
+// Name parts only. The email is made from the name: rtvillanueva@national-u.edu.ph
 export const PROFESSORS = [
-  { name: 'Ramon T. Villanueva', email: 'rtvillanueva@national-u.edu.ph' },
-  { name: 'Carmela P. Dizon', email: 'cpdizon@national-u.edu.ph' },
-  { name: 'Joselito M. Bautista', email: 'jmbautista@national-u.edu.ph' },
-  { name: 'Rowena S. Mercado', email: 'rsmercado@national-u.edu.ph' },
-  { name: 'Antonio L. Castillo', email: 'alcastillo@national-u.edu.ph' },
-  { name: 'Lorna D. Pascual', email: 'ldpascual@national-u.edu.ph' },
+  { firstName: 'Ramon', middleName: 'T', lastName: 'Villanueva' },
+  { firstName: 'Carmela', middleName: 'P', lastName: 'Dizon' },
+  { firstName: 'Joselito', middleName: 'M', lastName: 'Bautista' },
+  { firstName: 'Rowena', middleName: 'S', lastName: 'Mercado' },
+  { firstName: 'Antonio', middleName: 'L', lastName: 'Castillo' },
+  { firstName: 'Lorna', middleName: 'D', lastName: 'Pascual' },
 ];
 
 // ----- Courses (5) -----
@@ -57,46 +58,51 @@ export const CLASSES = COURSES.flatMap((_, c) =>
       course: c,
       professor: professorFor(c, s),
       section,
+      slots: [30, 25, 20][(c + s) % 3],
       meetings: PATTERNS[c].map(([day, mins, room]) => ({ day, start, end: addMin(start, mins), room })),
     };
   })
 );
 
 // ----- Students: 10 CS, 9 IT, 8 IS -----
-const CS = ['Bryce Amber', 'Maria Clara Santos', 'Jose Miguel Reyes', 'Angelica Mae Cruz', 'Mark Anthony Garcia',
-  'Kimberly Anne Flores', 'John Paul Ramos', 'Patricia Nicole Mendoza', 'Carlo Emmanuel Aquino', 'Sofia Isabel Navarro'];
-const IT = ['Juan Carlos Dela Cruz', 'Christine Joy Lim', 'Rafael Antonio Torres', 'Bianca Louise Salazar', 'Miguel Angelo Domingo',
-  'Jasmine Rose Tan', 'Daniel Joseph Bernardo', 'Katrina Faith Ocampo', 'Adrian Luis Pangilinan'];
-const IS = ['Nathalie Grace Soriano', 'Francis Xavier Lopez', 'Elaine Marie Castro', 'Gabriel Andrei Cortez',
-  'Hannah Beatrice Valdez', 'Joshua Ray Evangelista', 'Trisha Mae Hernandez', 'Vincent Paul Magno'];
+// [first name, middle name, last name]. The email is made from the name:
+// surname + first initial + middle initial, like udaundobb@students.national-u.edu.ph
+const CS = [['Bryce', 'Bautista', 'Udaundo'], ['Maria', 'Clara', 'Santos'], ['Jose', 'Miguel', 'Reyes'], ['Angelica', 'Mae', 'Cruz'],
+  ['Mark', 'Anthony', 'Garcia'], ['Kimberly', 'Anne', 'Flores'], ['John', 'Paul', 'Ramos'], ['Patricia', 'Nicole', 'Mendoza'],
+  ['Carlo', 'Emmanuel', 'Aquino'], ['Sofia', 'Isabel', 'Navarro']];
+const IT = [['Juan', 'Carlos', 'Dela Cruz'], ['Christine', 'Joy', 'Lim'], ['Rafael', 'Antonio', 'Torres'], ['Bianca', 'Louise', 'Salazar'],
+  ['Miguel', 'Angelo', 'Domingo'], ['Jasmine', 'Rose', 'Tan'], ['Daniel', 'Joseph', 'Bernardo'], ['Katrina', 'Faith', 'Ocampo'],
+  ['Adrian', 'Luis', 'Pangilinan']];
+const IS = [['Nathalie', 'Grace', 'Soriano'], ['Francis', 'Xavier', 'Lopez'], ['Elaine', 'Marie', 'Castro'], ['Gabriel', 'Andrei', 'Cortez'],
+  ['Hannah', 'Beatrice', 'Valdez'], ['Joshua', 'Ray', 'Evangelista'], ['Trisha', 'Mae', 'Hernandez'], ['Vincent', 'Paul', 'Magno']];
 
 const PEOPLE = [
-  ...CS.map((name) => ({ name, program: 'BS Computer Science' })),
-  ...IT.map((name) => ({ name, program: 'BS Information Technology' })),
-  ...IS.map((name) => ({ name, program: 'BS Information Systems' })),
+  ...CS.map((n) => ({ n, program: 'BS Computer Science' })),
+  ...IT.map((n) => ({ n, program: 'BS Information Technology' })),
+  ...IS.map((n) => ({ n, program: 'BS Information Systems' })),
 ];
 
-const used = new Set();
-export const STUDENTS = PEOPLE.map((p, i) => {
-  const words = p.name.toLowerCase().split(' ');
-  let email = `${words[0][0]}${words[words.length - 1]}@students.national-u.edu.ph`;
-  if (i === 0) email = 'udaundobb@students.national-u.edu.ph'; // the demo login
-  while (used.has(email)) email = email.replace('@', `${i}@`);
-  used.add(email);
-  return {
-    ...p,
-    email,
-    phone: `+63917${String(1000000 + i * 37171).slice(0, 7)}`,
-    dob: `${2002 + (i % 4)}-${String(1 + (i % 12)).padStart(2, '0')}-${String(1 + ((i * 3) % 28)).padStart(2, '0')}`,
-    password: i === 0 ? 'student123' : undefined, // everyone else gets the default password
-  };
-});
+// Every student already gets a login (User) when the seed runs. Everyone starts with the
+// default password and must change it at the first login. Only the demo student (the first
+// one) has a fixed password, so the demo login still works.
+export const STUDENTS = PEOPLE.map(({ n, program }, i) => ({
+  firstName: n[0],
+  middleName: n[1],
+  lastName: n[2],
+  program,
+  phone: `+63917${String(1000000 + i * 37171).slice(0, 7)}`,
+  dob: `${2002 + (i % 4)}-${String(1 + (i % 12)).padStart(2, '0')}-${String(1 + ((i * 3) % 28)).padStart(2, '0')}`,
+  password: i === 0 ? 'Student123' : undefined,
+}));
 
 // ----- Registrations: each student takes the 5 courses of one section -----
 const statusOf = (i, c) => {
   if (i === 0 && c === 4) return 'pending'; // demo student has one pending course
   if (i % 4 === 1 && c === 4) return 'pending';
   if (i % 7 === 3 && (c === 3 || c === 4)) return 'pending';
+  if (i % 3 === 2 && c === 2) return 'pending';
+  if (i % 5 === 0 && i > 0 && c === 1) return 'pending';
+  if (i % 6 === 5 && c === 3) return 'pending';
   if (i % 9 === 4 && c === 0) return 'rejected';
   return 'enrolled';
 };

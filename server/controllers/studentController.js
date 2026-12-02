@@ -1,17 +1,15 @@
-import User from '../models/User.js';
 import Student from '../models/Student.js';
-import Registration from '../models/Registration.js';
-import Grade from '../models/Grade.js';
 import asyncHandler from '../utils/asyncHandler.js';
 import HttpError from '../utils/httpError.js';
 import createStudent from '../utils/createStudent.js';
+import { alive } from '../utils/archive.js';
 
 const withEmail = (s) => ({ ...s, email: s.userId?.email, userId: s.userId?._id });
 
 // GET /api/students?q=maria
 export const getStudents = asyncHandler(async (req, res) => {
   const q = req.query.q?.trim();
-  const filter = q ? { $or: [{ name: new RegExp(q, 'i') }, { studentNo: new RegExp(q, 'i') }, { program: new RegExp(q, 'i') }] } : {};
+  const filter = q ? { ...alive, $or: [{ name: new RegExp(q, 'i') }, { studentNo: new RegExp(q, 'i') }, { program: new RegExp(q, 'i') }] } : alive;
   const list = await Student.find(filter).populate('userId', 'email').sort('studentNo').lean();
   res.json(list.map(withEmail));
 });
@@ -39,34 +37,29 @@ export const bulkCreateStudents = asyncHandler(async (req, res) => {
 
 // PUT /api/students/:id  (admin edits)
 export const updateStudent = asyncHandler(async (req, res) => {
-  const { name, phone, dob, program, email } = req.body; // the student number can never be changed
-  const student = await Student.findById(req.params.id);
+  // The student number and the email never change here.
+  const { firstName, middleName, lastName, phone, dob, program } = req.body;
+  const student = await Student.findOne({ _id: req.params.id, ...alive });
   if (!student) throw new HttpError(404, 'Student not found.');
-  if (email) {
-    const mail = email.toLowerCase().trim();
-    if (await User.exists({ email: mail, _id: { $ne: student.userId } })) throw new HttpError(409, 'That email is already used.');
-    await User.updateOne({ _id: student.userId }, { email: mail });
-  }
-  Object.assign(student, { name, phone: phone || undefined, dob: dob || undefined, program });
+  Object.assign(student, { firstName, middleName: middleName || undefined, lastName, phone: phone || undefined, dob: dob || undefined, program });
   await student.save();
   res.json(student);
 });
 
-// PUT /api/students/me  (student edits own profile)
+// PUT /api/students/me  (student edits own phone and birthday only)
 export const updateMe = asyncHandler(async (req, res) => {
-  const { name, phone, dob } = req.body;
-  Object.assign(req.student, { name, phone: phone || undefined, dob: dob || undefined });
+  const { phone, dob } = req.body;
+  Object.assign(req.student, { phone: phone || undefined, dob: dob || undefined });
   await req.student.save();
   res.json(req.student);
 });
 
-// DELETE /api/students/:id  (also removes login, registrations, grades)
+// DELETE /api/students/:id  (moves the student to the Archive and blocks their login.
+// Registrations and grades are kept, so everything comes back when the student is restored.)
 export const deleteStudent = asyncHandler(async (req, res) => {
-  const student = await Student.findById(req.params.id);
+  const student = await Student.findOne({ _id: req.params.id, ...alive });
   if (!student) throw new HttpError(404, 'Student not found.');
-  await Registration.deleteMany({ studentId: student._id });
-  await Grade.deleteMany({ studentId: student._id });
-  await User.deleteOne({ _id: student.userId });
-  await student.deleteOne();
-  res.json({ message: 'Student deleted.' });
+  student.deletedAt = new Date();
+  await student.save();
+  res.json({ message: 'Student moved to the Archive.' });
 });

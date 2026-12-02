@@ -9,7 +9,7 @@ const gradeSchema = new mongoose.Schema(
     midterm: score,
     finals: score,
   },
-  { toJSON: { virtuals: true }, toObject: { virtuals: true } }
+  { timestamps: true, toJSON: { virtuals: true }, toObject: { virtuals: true } }
 );
 
 gradeSchema.index({ studentId: 1, courseId: 1 }, { unique: true });
@@ -26,3 +26,4 @@ gradeSchema.virtual('remarks').get(function () {
 });
 
 export default mongoose.model('Grade', gradeSchema);
+

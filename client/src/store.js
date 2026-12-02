@@ -1,24 +1,43 @@
 import { useState, useEffect, useCallback } from 'react';
 import { api } from './api';
 
-const EMPTY = { students: [], professors: [], courses: [], classes: [], registrations: [], grades: [] };
+const NO_ARCHIVE = { courses: [], classes: [], professors: [], students: [] };
+const EMPTY = { students: [], professors: [], courses: [], classes: [], registrations: [], grades: [], archive: NO_ARCHIVE, notifications: [] };
 const idOf = (x) => (x && typeof x === 'object' ? x._id : x);
 
 // The server uses _id and populated objects. These turn them into the
 // simple shapes the pages already use (id, courseId, '' for empty grades).
 const toStudent = (s, email) => ({
-  id: s._id, studentNo: s.studentNo, name: s.name, email: s.email ?? email ?? '',
+  id: s._id, studentNo: s.studentNo, name: s.name, firstName: s.firstName || '', middleName: s.middleName || '',
+  lastName: s.lastName || '', email: s.email ?? email ?? '',
   phone: s.phone || '', dob: s.dob ? s.dob.slice(0, 10) : '', program: s.program,
 });
-const toProfessor = (p) => ({ id: p._id, name: p.name, email: p.email });
+const toProfessor = (p) => ({
+  id: p._id, name: p.name, firstName: p.firstName || '', middleName: p.middleName || '', lastName: p.lastName || '', email: p.email,
+});
 const toCourse = (c) => ({ id: c._id, code: c.code, description: c.description, units: c.units });
 const toClass = (c) => ({
   id: c._id, courseId: idOf(c.courseId), professorId: idOf(c.professorId), section: c.section,
+  slots: c.slots ?? 30, enrolled: c.enrolled ?? 0,
   meetings: c.meetings.map((m) => ({ day: m.day, start: m.start, end: m.end, room: m.room })),
 });
-const toReg = (r) => ({ id: r._id, studentId: idOf(r.studentId), classId: idOf(r.classId), status: r.status });
+const toReg = (r) => ({
+  id: r._id, studentId: idOf(r.studentId), classId: idOf(r.classId), status: r.status, createdAt: r.createdAt, updatedAt: r.updatedAt,
+});
+const toNotification = (n) => ({ id: n._id, text: n.text, page: n.page, read: n.read, createdAt: n.createdAt });
 const toGrade = (g) => ({
-  id: g._id, studentId: idOf(g.studentId), courseId: idOf(g.courseId), midterm: g.midterm ?? '', finals: g.finals ?? '',
+  id: g._id, studentId: idOf(g.studentId), courseId: idOf(g.courseId), midterm: g.midterm ?? '', finals: g.finals ?? '', updatedAt: g.updatedAt,
+});
+
+// Things in the Archive (deleted, can be restored).
+const toArchive = (a) => ({
+  courses: a.courses.map((c) => ({ ...toCourse(c), deletedAt: c.deletedAt })),
+  classes: a.classes.map((c) => ({
+    ...toClass(c), deletedAt: c.deletedAt,
+    courseLabel: c.courseId ? `${c.courseId.code} - ${c.courseId.description}` : '—', professorName: c.professorId?.name || '—',
+  })),
+  professors: a.professors.map((p) => ({ ...toProfessor(p), deletedAt: p.deletedAt })),
+  students: a.students.map((s) => ({ ...toStudent(s), deletedAt: s.deletedAt })),
 });
 
 export const buildSession = ({ user, student }) =>
@@ -33,11 +52,13 @@ export function useDB(session) {
   const [loadError, setLoadError] = useState('');
 
   const reload = useCallback(async () => {
-    if (!session) return;
+    // Nothing can be loaded until the default password is changed (the server blocks it).
+    if (!session || session.user.mustChangePassword) return;
     if (session.role === 'admin') {
-      const [students, professors, courses, classes, registrations, grades] = await Promise.all([
+      const [students, professors, courses, classes, registrations, grades, archive, notifications] = await Promise.all([
         api.get('/students'), api.get('/professors'), api.get('/courses'),
-        api.get('/classes'), api.get('/registrations'), api.get('/grades'),
+        api.get('/classes'), api.get('/registrations'), api.get('/grades'), api.get('/archive'),
+        api.get('/notifications'),
       ]);
       setData({
         students: students.map((s) => toStudent(s)),
@@ -46,13 +67,17 @@ export function useDB(session) {
         classes: classes.map(toClass),
         registrations: registrations.map(toReg),
         grades: grades.map(toGrade),
+        archive: toArchive(archive),
+        notifications: notifications.map(toNotification),
       });
     } else {
-      const [me, professors, courses, classes, registrations, grades] = await Promise.all([
+      const [me, professors, courses, classes, registrations, grades, notifications] = await Promise.all([
         api.get('/auth/me'), api.get('/professors'), api.get('/courses'),
-        api.get('/classes'), api.get('/registrations/mine'), api.get('/grades/mine'),
+        api.get('/classes'), api.get('/registrations/mine'), api.get('/grades/mine'), api.get('/notifications'),
       ]);
       setData({
+        archive: NO_ARCHIVE,
+        notifications: notifications.map(toNotification),
         students: [toStudent(me.student, me.user.email)],
         professors: professors.map(toProfessor),
         courses: courses.map(toCourse),
@@ -70,6 +95,21 @@ export function useDB(session) {
     reload().catch((e) => setLoadError(e.message));
   }, [session, reload]);
 
+  // Every 30 seconds, check for new notifications. If there is a new one, refresh the lists too.
+  useEffect(() => {
+    if (!session || session.user.mustChangePassword) return undefined;
+    const timer = setInterval(async () => {
+      try {
+        const list = (await api.get('/notifications')).map(toNotification);
+        setData((d) => {
+          if (list[0]?.id !== d.notifications[0]?.id) reload().catch(() => {});
+          return d;
+        });
+      } catch { /* ignore, the next check will try again */ }
+    }, 30000);
+    return () => clearInterval(timer);
+  }, [session, reload]);
+
   // Run an API call, then refresh the lists. Errors go back to the page.
   const run = (fn) => async (...args) => {
     const result = await fn(...args);
@@ -79,7 +119,7 @@ export function useDB(session) {
 
   return {
     ...data,
-    loading: !!session && loadedFor !== session.user.id && !loadError,
+    loading: !!session && !session.user.mustChangePassword && loadedFor !== session.user.id && !loadError,
     loadError,
     reload,
 
@@ -114,6 +154,15 @@ export function useDB(session) {
     register: run((classId) => api.post('/registrations', { classId })),
     setRegStatus: run((id, patch) => api.put(`/registrations/${id}/status`, { status: patch.status })),
     dropReg: run((id) => api.del(`/registrations/${id}`)),
+
+    // Archive (admin)
+    restoreItem: run((type, id) => api.put(`/archive/${type}/${id}/restore`, {})),
+
+    // Notifications (the bell)
+    markNotificationsRead: async () => {
+      await api.put('/notifications/read', {});
+      setData((d) => ({ ...d, notifications: d.notifications.map((n) => ({ ...n, read: true })) }));
+    },
 
     // Grades
     saveGrade: run((studentId, courseId, midterm, finals) =>

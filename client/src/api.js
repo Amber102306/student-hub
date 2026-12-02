@@ -2,11 +2,15 @@
 const BASE = import.meta.env.VITE_API_URL || 'http://localhost:5000/api';
 const KEY = 'attendx_token';
 
+// The login token is kept per browser tab (sessionStorage), not shared by all tabs.
+// With localStorage, logging in as a student in one tab replaced the admin's token in the
+// other tab, which caused "Admins only" and "Session expired".
+
 export const getToken = () => {
-  try { return localStorage.getItem(KEY); } catch { return null; }
+  try { return sessionStorage.getItem(KEY); } catch { return null; }
 };
 export const setToken = (t) => {
-  try { if (t) localStorage.setItem(KEY, t); else localStorage.removeItem(KEY); } catch { /* ignore */ }
+  try { if (t) sessionStorage.setItem(KEY, t); else sessionStorage.removeItem(KEY); } catch { /* ignore */ }
 };
 
 // App.jsx sets this so an expired login sends the user back to the login page.
@@ -41,3 +45,4 @@ export const api = {
   put: (p, b) => request('PUT', p, b),
   del: (p) => request('DELETE', p),
 };
+

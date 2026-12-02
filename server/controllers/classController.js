@@ -1,10 +1,12 @@
 import Class from '../models/Class.js';
 import Course from '../models/Course.js';
 import Professor from '../models/Professor.js';
+import Student from '../models/Student.js';
 import Registration from '../models/Registration.js';
 import asyncHandler from '../utils/asyncHandler.js';
 import HttpError from '../utils/httpError.js';
 import { meetingsOverlap } from '../utils/schedule.js';
+import { alive, gradedStudents, takenSlots } from '../utils/archive.js';
 
 const populate = (q) => q.populate('courseId', 'code description units').populate('professorId', 'name');
 
@@ -12,12 +14,13 @@ const pick = (b) => ({
   courseId: b.courseId,
   professorId: b.professorId,
   section: b.section?.trim().toUpperCase(),
+  slots: b.slots === '' || b.slots == null ? 30 : Number(b.slots),
   meetings: (b.meetings || []).map((m) => ({ day: m.day, start: m.start, end: m.end, room: m.room?.trim() })),
 });
 
 // Looks for a professor, room or section that is already busy at the same time.
-const findConflict = async (data, ignoreId) => {
-  const others = await Class.find(ignoreId ? { _id: { $ne: ignoreId } } : {}).populate('courseId', 'code');
+export const findConflict = async (data, ignoreId) => {
+  const others = await Class.find(ignoreId ? { ...alive, _id: { $ne: ignoreId } } : alive).populate('courseId', 'code');
   for (const c of others) {
     for (const a of c.meetings) {
       for (const b of data.meetings) {
@@ -33,8 +36,8 @@ const findConflict = async (data, ignoreId) => {
 };
 
 const check = async (data, ignoreId) => {
-  if (!(await Course.exists({ _id: data.courseId }))) throw new HttpError(400, 'Course not found.');
-  if (!(await Professor.exists({ _id: data.professorId }))) throw new HttpError(400, 'Professor not found.');
+  if (!(await Course.exists({ _id: data.courseId, ...alive }))) throw new HttpError(400, 'Course not found.');
+  if (!(await Professor.exists({ _id: data.professorId, ...alive }))) throw new HttpError(400, 'Professor not found.');
   await new Class(data).validate(); // format, end after start, own slots do not overlap
   const conflict = await findConflict(data, ignoreId);
   if (conflict) throw new HttpError(409, conflict);
@@ -42,13 +45,14 @@ const check = async (data, ignoreId) => {
 
 // GET /api/classes
 export const getClasses = asyncHandler(async (req, res) => {
-  const classes = await populate(Class.find().sort('section')).lean();
+  const classes = await populate(Class.find(alive).sort('section')).lean();
+  const liveStudents = (await Student.find(alive).select('_id')).map((s) => s._id);
   const counts = await Registration.aggregate([
-    { $match: { status: 'enrolled' } },
+    { $match: { status: 'enrolled', studentId: { $in: liveStudents } } },
     { $group: { _id: '$classId', n: { $sum: 1 } } },
   ]);
   const map = Object.fromEntries(counts.map((c) => [String(c._id), c.n]));
-  res.json(classes.map((c) => ({ ...c, enrolled: map[String(c._id)] || 0 })));
+  res.json(classes.map((c) => ({ ...c, slots: c.slots ?? 30, enrolled: map[String(c._id)] || 0 })));
 });
 
 // POST /api/classes
@@ -60,20 +64,24 @@ export const createClass = asyncHandler(async (req, res) => {
 
 // PUT /api/classes/:id
 export const updateClass = asyncHandler(async (req, res) => {
-  const cls = await Class.findById(req.params.id);
+  const cls = await Class.findOne({ _id: req.params.id, ...alive });
   if (!cls) throw new HttpError(404, 'Class not found.');
   const data = pick(req.body);
   await check(data, cls._id);
+  const taken = await takenSlots(cls._id);
+  if (data.slots < taken) throw new HttpError(400, `Slots cannot be lower than the ${taken} student(s) already enrolled.`);
   Object.assign(cls, data);
   await cls.save();
   res.json(cls);
 });
 
-// DELETE /api/classes/:id  (also removes its registrations)
+// DELETE /api/classes/:id  (moves the class to the Archive. Registrations are kept.)
 export const deleteClass = asyncHandler(async (req, res) => {
-  const cls = await Class.findById(req.params.id);
+  const cls = await Class.findOne({ _id: req.params.id, ...alive });
   if (!cls) throw new HttpError(404, 'Class not found.');
-  await Registration.deleteMany({ classId: cls._id });
-  await cls.deleteOne();
-  res.json({ message: 'Class deleted.' });
+  const graded = await gradedStudents(cls.courseId, cls._id);
+  if (graded) throw new HttpError(400, `Cannot delete. ${graded} student(s) already have grades in this class.`);
+  cls.deletedAt = new Date();
+  await cls.save();
+  res.json({ message: 'Class moved to the Archive.' });
 });

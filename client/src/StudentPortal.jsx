@@ -1,9 +1,9 @@
 import { useState } from 'react';
-import { LayoutDashboard, User, Book, Calendar, FileText, Printer, AlertTriangle, Lock, Edit2 } from 'lucide-react';
-import { Shell, PageHeader, Badge, Modal, ConfirmModal, Field, EmptyState, Meetings, Group, GroupToolbar, useGroups } from './components';
+import { LayoutDashboard, User, Book, Calendar, FileText, Printer, Lock, Edit2 } from 'lucide-react';
+import { Shell, PageHeader, StatCard, Badge, Modal, ConfirmModal, Field, EmptyState, Meetings, Group, GroupToolbar, useGroups } from './components';
 import {
   DAYS, MAX_UNITS, dayShort, enrich, classesOverlap, overlapDay, timeRange, toMin, fmtTime, fmtDate, fmtUnits,
-  gradeOf, finalRating, remarkOf, daysFromToday, initials, pct, sortMeetings,
+  gradeOf, finalRating, remarkOf, daysFromToday, initials, pct, sortMeetings, PASSWORD_HINT, passwordProblem, loadPage, savePage,
 } from './data';
 
 const NAV = [
@@ -15,10 +15,12 @@ const NAV = [
 ];
 
 export default function StudentPortal({ student, db, theme, toggleTheme, onLogout, notify }) {
-  const [page, setPage] = useState('dashboard');
+  const [page, setPageState] = useState(() => loadPage('student', NAV.map((n) => n.key)));
+  const setPage = (p) => { setPageState(p); savePage('student', p); }; // a refresh stays on the same page
   const [dropTarget, setDropTarget] = useState(null);
   const [profileModal, setProfileModal] = useState(null); // 'edit' | 'password'
   const [corOpen, setCorOpen] = useState(false);
+  const [scheduleView, setScheduleView] = useState('grid'); // 'grid' | 'table'
   const ui = useGroups(false);
 
   // ----- Data for this student -----
@@ -31,15 +33,17 @@ export default function StudentPortal({ student, db, theme, toggleTheme, onLogou
   const pending = regs.filter((r) => r.status === 'pending');
   const unitsLoaded = active.reduce((n, r) => n + r.cls.course.units, 0);
   const weeklyClasses = enrolled.reduce((n, r) => n + r.cls.meetings.length, 0);
-
-  const conflicts = [];
-  active.forEach((a, i) => active.slice(i + 1).forEach((b) => classesOverlap(a.cls, b.cls) && conflicts.push([a, b])));
-  const conflictIds = new Set(conflicts.flat().map((r) => r.id));
+  const weeklyHours = Number(enrolled.reduce((n, r) => n + r.cls.meetings.reduce((h, m) => h + (toMin(m.end) - toMin(m.start)) / 60, 0), 0).toFixed(1));
 
   const rated = enrolled.map((r) => ({ r, rating: finalRating(gradeOf(db.grades, student.id, r.cls.courseId)) }));
   const posted = rated.filter((x) => x.rating != null);
   const unitsPosted = posted.reduce((n, x) => n + x.r.cls.course.units, 0);
   const gwa = unitsPosted ? posted.reduce((n, x) => n + x.rating * x.r.cls.course.units, 0) / unitsPosted : null;
+
+  const isGraded = (courseId) => {
+    const g = gradeOf(db.grades, student.id, courseId);
+    return !!g && (g.midterm !== '' || g.finals !== '');
+  };
 
   const hour = new Date().getHours();
   const greeting = hour < 12 ? 'Good Morning' : hour < 18 ? 'Good Afternoon' : 'Good Evening';
@@ -50,6 +54,7 @@ export default function StudentPortal({ student, db, theme, toggleTheme, onLogou
     const clash = active.find((r) => classesOverlap(r.cls, c));
     if (clash) return `Overlaps with ${clash.cls.course.code} on ${overlapDay(clash.cls, c)}.`;
     if (unitsLoaded + c.course.units > MAX_UNITS) return `Over the ${MAX_UNITS}-unit limit.`;
+    if (c.enrolled >= c.slots) return 'This class is full.';
     return null;
   };
 
@@ -74,7 +79,7 @@ export default function StudentPortal({ student, db, theme, toggleTheme, onLogou
     setDropTarget(null);
   };
 
-  const available = db.classes.map((c) => enrich(db, c)).filter((c) => c.course && !active.some((r) => r.classId === c.id));
+  const available = db.classes.map((c) => enrich(db, c)).filter((c) => c.course);
 
   // Group the open classes by course, so the list is short and easy to scan.
   const byCourse = {};
@@ -83,6 +88,8 @@ export default function StudentPortal({ student, db, theme, toggleTheme, onLogou
     .map((list) => ({ course: list[0].course, list }))
     .sort((a, b) => a.course.code.localeCompare(b.course.code));
   const groupKeys = courseGroups.map((g) => g.course.id);
+  const myReg = (c) => active.find((r) => r.classId === c.id); // this exact class
+  const courseReg = (courseId) => active.find((r) => r.cls.courseId === courseId); // any section of the course
 
   // ----- Pages -----
   const renderContent = () => {
@@ -94,25 +101,21 @@ export default function StudentPortal({ student, db, theme, toggleTheme, onLogou
           .slice(0, 4);
         return (
           <>
-            <PageHeader title={`${greeting}, ${student.name.split(' ')[0]}`} subtitle={student.program} />
+            <PageHeader title={`${greeting}, ${student.firstName || student.name.split(' ')[0]}`} subtitle={student.program} />
 
             <div className="stats-grid">
-              <div className="stat-card">
-                <p className="stat-label">Enrolled Courses</p>
-                <div className="stat-value">{enrolled.length} <Badge status="enrolled" /></div>
-              </div>
-              <div className="stat-card">
-                <p className="stat-label">Weekly Classes</p>
-                <div className="stat-value">{weeklyClasses} <span className="stat-badge badge-blue">This week</span></div>
-              </div>
-              <div className="stat-card clickable" role="button" tabIndex={0} onClick={() => setPage('courses')} onKeyDown={(e) => e.key === 'Enter' && setPage('courses')}>
-                <p className="stat-label">Pending Registrations</p>
-                <div className="stat-value">{pending.length} <Badge status={pending.length ? 'pending' : 'enrolled'}>{pending.length ? 'Awaiting approval' : 'All clear'}</Badge></div>
-              </div>
-              <div className="stat-card clickable" role="button" tabIndex={0} onClick={() => setPage('schedule')} onKeyDown={(e) => e.key === 'Enter' && setPage('schedule')}>
-                <p className="stat-label">Schedule Conflicts</p>
-                <div className="stat-value">{conflicts.length} <Badge status={conflicts.length ? 'rejected' : 'enrolled'}>{conflicts.length ? 'Resolve now' : 'No conflicts'}</Badge></div>
-              </div>
+              <StatCard label="Enrolled Courses" onClick={() => setPage('courses')}>
+                {enrolled.length} <Badge status="enrolled" />
+              </StatCard>
+              <StatCard label="Weekly Hours" onClick={() => setPage('schedule')}>
+                {weeklyHours} <span className="stat-badge badge-blue">{weeklyClasses} class meeting(s)</span>
+              </StatCard>
+              <StatCard label="Pending Registrations" onClick={() => setPage('courses')}>
+                {pending.length} <Badge status={pending.length ? 'pending' : 'enrolled'}>{pending.length ? 'Awaiting approval' : 'All clear'}</Badge>
+              </StatCard>
+              <StatCard label="Current GWA" onClick={() => setPage('records')}>
+                {gwa == null ? '—' : gwa.toFixed(2)} <span className="stat-badge badge-blue">{posted.length}/{enrolled.length} graded</span>
+              </StatCard>
             </div>
 
             <div className="dashboard-columns">
@@ -149,10 +152,6 @@ export default function StudentPortal({ student, db, theme, toggleTheme, onLogou
                 <Progress label="Units Loaded" value={`${fmtUnits(unitsLoaded)}/${MAX_UNITS}`} width={pct(unitsLoaded, MAX_UNITS)} fill="fill-blue" />
                 <Progress label="Courses Enrolled" value={`${enrolled.length}/${active.length}`} width={pct(enrolled.length, active.length)} fill="fill-navy" />
                 <Progress label="Grades Posted" value={`${posted.length}/${enrolled.length}`} width={pct(posted.length, enrolled.length)} fill="fill-green" />
-                <div style={{ marginTop: '2rem' }}>
-                  <p className="muted" style={{ fontSize: '0.875rem' }}>Current GWA</p>
-                  <h2 style={{ fontSize: '2rem' }}>{gwa == null ? '—' : gwa.toFixed(2)}</h2>
-                </div>
               </div>
             </div>
           </>
@@ -219,7 +218,11 @@ export default function StudentPortal({ student, db, theme, toggleTheme, onLogou
                           <td><Badge status={r.status} /></td>
                           <td>{fmtUnits(r.cls.course.units)}</td>
                           <td className="no-print">
-                            <button className="btn-danger btn-sm" onClick={() => setDropTarget(r)}>{r.status === 'rejected' ? 'Remove' : 'Drop'}</button>
+                            {isGraded(r.cls.courseId) ? (
+                              <span className="muted">Graded</span> // a graded course cannot be dropped
+                            ) : (
+                              <button className="btn-danger btn-sm" onClick={() => setDropTarget(r)}>{r.status === 'rejected' ? 'Remove' : 'Drop'}</button>
+                            )}
                           </td>
                         </tr>
                       );
@@ -245,13 +248,18 @@ export default function StudentPortal({ student, db, theme, toggleTheme, onLogou
                     key={course.id}
                     title={`${course.code} - ${course.description}`}
                     subtitle={`${fmtUnits(course.units)} units`}
-                    meta={<span className="count-pill">{list.length} section(s)</span>}
+                    meta={
+                      <>
+                        {courseReg(course.id) && <Badge status={courseReg(course.id).status} />}
+                        <span className="count-pill">{list.length} section(s)</span>
+                      </>
+                    }
                     open={ui.isOpen(course.id)}
                     onToggle={() => ui.toggle(course.id)}
                   >
                     <div className="table-scroll">
                       <table>
-                        <thead><tr><th>Section</th><th>Professor</th><th>Schedule</th><th>Action</th></tr></thead>
+                        <thead><tr><th>Section</th><th>Professor</th><th>Schedule</th><th>Slots</th><th>Action</th></tr></thead>
                         <tbody>
                           {list.map((c) => {
                             const reason = blockReason(c);
@@ -260,9 +268,16 @@ export default function StudentPortal({ student, db, theme, toggleTheme, onLogou
                                 <td><strong>{c.section}</strong></td>
                                 <td>{c.professor?.name}</td>
                                 <td><Meetings meetings={c.meetings} /></td>
+                                <td>{c.enrolled >= c.slots ? <Badge status="rejected">Full</Badge> : <>{c.slots - c.enrolled} left<small className="muted block">of {c.slots}</small></>}</td>
                                 <td>
-                                  <button className="btn-primary btn-sm" disabled={!!reason} onClick={() => register(c)}>Register</button>
-                                  {reason && <small className="muted block">{reason}</small>}
+                                  {myReg(c) ? (
+                                    <Badge status={myReg(c).status} />
+                                  ) : (
+                                    <>
+                                      <button className="btn-primary btn-sm" disabled={!!reason} onClick={() => register(c)}>Register</button>
+                                      {reason && <small className="muted block">{reason}</small>}
+                                    </>
+                                  )}
                                 </td>
                               </tr>
                             );
@@ -288,24 +303,46 @@ export default function StudentPortal({ student, db, theme, toggleTheme, onLogou
 
 <PrintCOR student={student} active={active} />
 
-            {conflicts.length > 0 && (
-              <div className="alert alert-danger" role="alert">
-                <AlertTriangle size={18} />
-                <div style={{ flex: 1 }}>
-                  <strong>{conflicts.length} schedule conflict(s).</strong> Drop one course in each pair to fix it.
-                  {conflicts.map(([a, b]) => (
-                    <div key={a.id + b.id} className="conflict-row">
-                      <span>{a.cls.course.code} and {b.cls.course.code} overlap on {overlapDay(a.cls, b.cls)}.</span>
-                      <span className="no-print">
-                        <button className="btn-danger btn-sm" onClick={() => setDropTarget(a)}>Drop {a.cls.course.code}</button>{' '}
-                        <button className="btn-danger btn-sm" onClick={() => setDropTarget(b)}>Drop {b.cls.course.code}</button>
-                      </span>
-                    </div>
-                  ))}
-                </div>
+            <div className="tabs no-print">
+              <button type="button" className={`tab ${scheduleView === 'grid' ? 'active' : ''}`} onClick={() => setScheduleView('grid')}>Weekly Grid</button>
+              <button type="button" className={`tab ${scheduleView === 'table' ? 'active' : ''}`} onClick={() => setScheduleView('table')}>Table</button>
+            </div>
+
+            {scheduleView === 'table' && (
+              <div className="table-container no-print">
+                {active.length === 0 ? (
+                  <EmptyState text="Your schedule is empty. Register for classes to see them here." />
+                ) : (
+                  <div className="table-scroll">
+                    <table>
+                      <thead>
+                        <tr>
+                          <th>Course Code</th><th>Course Description</th><th>Section</th><th>Day</th><th>Schedule</th><th>Room</th><th>Professor</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {active.map((r) => {
+                          const ms = sortMeetings(r.cls.meetings);
+                          return (
+                            <tr key={r.id}>
+                              <td><strong>{r.cls.course.code}</strong></td>
+                              <td>{r.cls.course.description}</td>
+                              <td>{r.cls.section}</td>
+                              <td><div className="stack">{ms.map((m, i) => <div key={i}>{m.day}</div>)}</div></td>
+                              <td><div className="stack">{ms.map((m, i) => <div key={i}>{timeRange(m)}</div>)}</div></td>
+                              <td><div className="stack">{ms.map((m, i) => <div key={i}>{m.room}</div>)}</div></td>
+                              <td>{r.cls.professor?.name}</td>
+                            </tr>
+                          );
+                        })}
+                      </tbody>
+                    </table>
+                  </div>
+                )}
               </div>
             )}
 
+            {scheduleView === 'grid' && (
             <div className="table-container no-print" style={{ padding: '1.5rem' }}>
               {slots.length === 0 ? (
                 <EmptyState text="Your schedule is empty. Register for classes to see them here." />
@@ -320,7 +357,7 @@ export default function StudentPortal({ student, db, theme, toggleTheme, onLogou
                           {DAYS.map((d) => (
                             <td key={d}>
                               {slots.filter((x) => x.m.day === d && x.m.start === s).map(({ r, m }) => (
-                                <div key={r.id} className={`schedule-block ${r.status === 'pending' ? 'pending' : ''} ${conflictIds.has(r.id) ? 'conflict' : ''}`}>
+                                <div key={r.id} className={`schedule-block ${r.status === 'pending' ? 'pending' : ''}`}>
                                   {r.status === 'pending' && <span className="pending-tag">PENDING</span>}
                                   <strong>{r.cls.course.code}</strong><br />
                                   {r.cls.course.description}<br />
@@ -337,6 +374,7 @@ export default function StudentPortal({ student, db, theme, toggleTheme, onLogou
                 </div>
               )}
             </div>
+            )}
           </>
         );
       }
@@ -363,7 +401,7 @@ export default function StudentPortal({ student, db, theme, toggleTheme, onLogou
                           <td>{show(g?.midterm)}</td>
                           <td>{show(g?.finals)}</td>
                           <td><strong>{show(rating)}</strong></td>
-                          <td>{remark ? <Badge status={remark} /> : <span className="muted">Not posted</span>}</td>
+                          <td>{remark ? <Badge status={remark} /> : <span className="muted">{g?.midterm !== '' && g ? 'Awaiting finals' : 'Not posted'}</span>}</td>
                         </tr>
                       );
                     })}
@@ -387,7 +425,8 @@ export default function StudentPortal({ student, db, theme, toggleTheme, onLogou
 
   return (
     <Shell
-      brand="SemLoad Student" userLabel={student.name} sections={[{ items: NAV.map((n) => (n.key === 'courses' ? { ...n, count: pending.length } : n)) }]}
+      notifications={db.notifications} onReadNotifications={db.markNotificationsRead}
+      brand="SemLoad Student" headerTitle="SEMLOAD STUDENT" userLabel={student.name} sections={[{ items: NAV.map((n) => (n.key === 'courses' ? { ...n, count: pending.length } : n)) }]}
       active={page} onNav={setPage} theme={theme} toggleTheme={toggleTheme} onLogout={onLogout}
     >
       {renderContent()}
@@ -424,20 +463,18 @@ const Info = ({ label, value }) => (
 );
 
 function EditProfileModal({ student, db, notify, onClose }) {
-  const [form, setForm] = useState({ name: student.name, phone: student.phone || '', dob: student.dob || '' });
+  const [form, setForm] = useState({ phone: student.phone || '', dob: student.dob || '' });
   const [error, setError] = useState('');
   const fields = [
-    { name: 'name', label: 'Full Name' },
     { name: 'phone', label: 'Phone', optional: true, placeholder: '+639171234567' },
     { name: 'dob', label: 'Date of Birth', type: 'date', optional: true },
   ];
   const submit = async (e) => {
     e.preventDefault();
-    if (!form.name.trim()) return setError('Name is required.');
     if (form.phone && !/^\+?[0-9 -]{7,15}$/.test(form.phone)) return setError('Phone must have 7 to 15 digits.');
     if (form.dob && new Date(form.dob) > new Date()) return setError('Date of birth must be a past date.');
     try {
-      await db.updateMyProfile({ name: form.name.trim(), phone: form.phone.trim(), dob: form.dob });
+      await db.updateMyProfile({ phone: form.phone.trim(), dob: form.dob });
       notify('Profile updated.');
       onClose();
     } catch (err) {
@@ -449,7 +486,7 @@ function EditProfileModal({ student, db, notify, onClose }) {
       <form onSubmit={submit}>
         {error && <div className="form-error" role="alert">{error}</div>}
         {fields.map((f) => <Field key={f.name} field={f} value={form[f.name]} onChange={(e) => setForm({ ...form, [e.target.name]: e.target.value })} />)}
-        <p className="form-hint">Email, program and student number can only be changed by the admin.</p>
+        <p className="form-hint">Name, email, program and student number can only be changed by the admin.</p>
         <div className="modal-actions">
           <button type="button" className="btn-cancel" onClick={onClose}>Cancel</button>
           <button type="submit" className="btn-primary">Save Changes</button>
@@ -464,12 +501,13 @@ function PasswordModal({ db, notify, onClose }) {
   const [error, setError] = useState('');
   const fields = [
     { name: 'current', label: 'Current Password', type: 'password', autoComplete: 'current-password' },
-    { name: 'next', label: 'New Password', type: 'password', autoComplete: 'new-password', hint: 'At least 8 characters.' },
+    { name: 'next', label: 'New Password', type: 'password', autoComplete: 'new-password', hint: PASSWORD_HINT },
     { name: 'confirm', label: 'Confirm New Password', type: 'password', autoComplete: 'new-password' },
   ];
   const submit = async (e) => {
     e.preventDefault();
-    if (form.next.length < 8) return setError('New password must have at least 8 characters.');
+    const problem = passwordProblem(form.next);
+    if (problem) return setError(problem);
     if (form.next === form.current) return setError('New password must be different from the current one.');
     if (form.next !== form.confirm) return setError('New passwords do not match.');
     try {

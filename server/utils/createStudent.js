@@ -4,6 +4,7 @@ import User from '../models/User.js';
 import Student from '../models/Student.js';
 import HttpError from './httpError.js';
 import { DEFAULT_PASSWORD } from './constants.js';
+import { makeEmail } from './identity.js';
 
 // Random student number like 2026-1003637: current year, a dash, 7 random digits. Always unique.
 export const generateStudentNo = async () => {
@@ -15,23 +16,26 @@ export const generateStudentNo = async () => {
 };
 
 // Makes the login (User) and the profile (Student) together.
-export default async function createStudent({ name, email, phone, dob, program, password }) {
-  const mail = String(email || '').trim().toLowerCase();
-  if (!/^\S+@\S+\.\S+$/.test(mail)) throw new HttpError(400, 'Enter a valid email address.');
-  if (!name?.trim()) throw new HttpError(400, 'Name is required.');
+// The email is made from the name. With no password given, the student gets the default
+// password and must change it at the first login.
+export default async function createStudent({ firstName, middleName, lastName, phone, dob, program, password }) {
+  if (!firstName?.trim()) throw new HttpError(400, 'First name is required.');
+  if (!lastName?.trim()) throw new HttpError(400, 'Last name is required.');
   if (password && password.length < 8) throw new HttpError(400, 'Password must have at least 8 characters.');
-  if (await User.exists({ email: mail })) throw new HttpError(409, 'That email already has an account.');
+
+  const email = await makeEmail('student', { firstName, middleName, lastName }, (e) => User.exists({ email: e }));
 
   const user = await User.create({
-    email: mail,
+    email,
     passwordHash: await bcrypt.hash(password || DEFAULT_PASSWORD, 10),
     role: 'student',
+    mustChangePassword: !password,
   });
   try {
     return await Student.create({
       userId: user._id,
       studentNo: await generateStudentNo(),
-      name: name.trim(),
+      firstName, middleName: middleName || undefined, lastName,
       phone: phone || undefined,
       dob: dob || undefined,
       program,

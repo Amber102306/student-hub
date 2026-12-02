@@ -11,7 +11,13 @@ export const protect = async (req, res, next) => {
     const user = await User.findById(id).select('-passwordHash');
     if (!user) throw new Error('no user');
     req.user = user;
-    if (user.role === 'student') req.student = await Student.findOne({ userId: user._id });
+    // Default password still in use: only the /api/auth routes work until it is changed.
+    if (user.mustChangePassword && !req.baseUrl.endsWith('/auth'))
+      return res.status(403).json({ message: 'Please change your default password first.' });
+    if (user.role === 'student') {
+      req.student = await Student.findOne({ userId: user._id });
+      if (!req.student || req.student.deletedAt) throw new Error('inactive');
+    }
     next();
   } catch {
     res.status(401).json({ message: 'Session expired. Please log in again.' });
@@ -23,3 +29,4 @@ export const adminOnly = (req, res, next) =>
 
 export const studentOnly = (req, res, next) =>
   req.user.role === 'student' && req.student ? next() : res.status(403).json({ message: 'Students only.' });
+

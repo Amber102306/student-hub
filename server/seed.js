@@ -11,15 +11,17 @@ import Course from './models/Course.js';
 import Class from './models/Class.js';
 import Registration from './models/Registration.js';
 import Grade from './models/Grade.js';
+import Notification from './models/Notification.js';
 import Student from './models/Student.js';
 import createStudent from './utils/createStudent.js';
+import { makeEmail } from './utils/identity.js';
 import { PROFESSORS, COURSES, CLASSES, STUDENTS, REGISTRATIONS, GRADES, checkNoConflicts } from './seedData.js';
 
 await connectDB();
 
 // ----- Reset: delete all data first -----
 if (process.argv.includes('--reset')) {
-  for (const model of [Registration, Grade, Class, Course, Professor, Student, User]) await model.deleteMany({});
+  for (const model of [Notification, Registration, Grade, Class, Course, Professor, Student, User]) await model.deleteMany({});
   console.log('Old data deleted.');
 }
 
@@ -39,13 +41,18 @@ if (process.argv.includes('--demo')) {
   } else {
     checkNoConflicts();
 
-    const professors = await Professor.insertMany(PROFESSORS);
+    const professors = [];
+    for (const p of PROFESSORS) {
+      const email = await makeEmail('professor', p, (e) => Professor.exists({ email: e }));
+      professors.push(await Professor.create({ ...p, email })); // create() so the full name is made
+    }
     const courses = await Course.insertMany(COURSES);
     const classes = await Class.insertMany(
       CLASSES.map((c) => ({
         courseId: courses[c.course]._id,
         professorId: professors[c.professor]._id,
         section: c.section,
+        slots: c.slots,
         meetings: c.meetings,
       }))
     );
@@ -62,7 +69,8 @@ if (process.argv.includes('--demo')) {
 
     console.log(`Demo data added: ${professors.length} professors, ${courses.length} courses, ${classes.length} classes, ` +
       `${students.length} students, ${REGISTRATIONS.length} registrations, ${GRADES.length} grades.`);
-    console.log('Student login: udaundobb@students.national-u.edu.ph / student123');
+    console.log('Demo student login: udaundobb@students.national-u.edu.ph / Student123');
+    console.log('Other students: their generated email / Welcome123 (they must change it at first login).');
   }
 }
 

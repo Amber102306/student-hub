@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { X, LogOut, Moon, Sun, ChevronDown, Plus, LayoutGrid, Bell } from 'lucide-react';
-import { DAYS, dayShort, timeRange, sortMeetings } from './data';
+import { DAYS, dayShort, timeRange, sortMeetings, timeAgo } from './data';
 
 export function Modal({ title, onClose, wide, children }) {
   useEffect(() => {
@@ -123,10 +123,10 @@ function MeetingsField({ field, value, onChange }) {
 export function Field({ field, value, onChange }) {
   if (field.type === 'meetings') return <MeetingsField field={field} value={value} onChange={onChange} />;
   const id = `field-${field.name}`;
-  const common = { id, name: field.name, value: value ?? '', onChange, required: !field.optional };
+  const common = { id, name: field.name, value: value ?? '', onChange, required: !field.optional, disabled: field.disabled };
   return (
     <div className="form-group">
-      <label htmlFor={id}>{field.label}{field.optional && ' (optional)'}</label>
+      <label htmlFor={id}>{field.label}{field.optional && !field.hideOptional && ' (optional)'}</label>
       {field.type === 'select' ? (
         <select {...common}>
           <option value="" disabled>Select...</option>
@@ -144,6 +144,16 @@ export function Field({ field, value, onChange }) {
         />
       )}
       {field.hint && <small className="form-hint">{field.hint}</small>}
+    </div>
+  );
+}
+
+// A stat card on a dashboard. Every card opens the page it is about.
+export function StatCard({ label, onClick, children }) {
+  return (
+    <div className="stat-card clickable" role="button" tabIndex={0} onClick={onClick} onKeyDown={(e) => e.key === 'Enter' && onClick()}>
+      <p className="stat-label">{label}</p>
+      <div className="stat-value">{children}</div>
     </div>
   );
 }
@@ -177,8 +187,6 @@ export function PageHeader({ title, subtitle, children }) {
   );
 }
 
-const HEADER_TITLE = 'SEMLOAD STUDENT'; // change the header text here
-
 function MockLogo() {
   return (
     <svg viewBox="0 0 40 46" width="30" height="34" aria-hidden="true">
@@ -188,8 +196,19 @@ function MockLogo() {
   );
 }
 
-function TopBar({ sidebarOpen, onToggleSidebar }) {
+// notifications = [{ id, text, page, read, createdAt }]. They are saved on the server when the action happens.
+function TopBar({ title, sidebarOpen, onToggleSidebar, notifications = [], onReadNotifications, onNav }) {
   const [bellOpen, setBellOpen] = useState(false);
+  const [wasUnread, setWasUnread] = useState(new Set()); // which ones were new when the panel was opened
+  const unread = notifications.filter((n) => !n.read).length;
+
+  const toggle = () => {
+    if (!bellOpen) {
+      setWasUnread(new Set(notifications.filter((n) => !n.read).map((n) => n.id)));
+      if (unread) onReadNotifications?.();
+    }
+    setBellOpen((o) => !o);
+  };
 
   useEffect(() => {
     if (!bellOpen) return undefined;
@@ -207,19 +226,36 @@ function TopBar({ sidebarOpen, onToggleSidebar }) {
         >
           <LayoutGrid size={22} />
         </button>
-        <div className="top-header-brand"><MockLogo /> {HEADER_TITLE}</div>
+        <div className="top-header-brand"><MockLogo /> {title}</div>
       </div>
 
       <div className="notif-wrap">
-        <button type="button" className="top-icon-btn" aria-label="Notifications" onClick={() => setBellOpen((o) => !o)}>
+        <button type="button" className="top-icon-btn notif-btn" aria-label={`Notifications${unread ? `, ${unread} new` : ''}`} onClick={toggle}>
           <Bell size={20} />
+          {unread > 0 && <span className="notif-badge">{unread > 9 ? '9+' : unread}</span>}
         </button>
         {bellOpen && (
           <>
             <div className="notif-backdrop" onClick={() => setBellOpen(false)} />
-            <div className="notif-panel" role="dialog" aria-label="Announcements">
-              <h4>Announcements</h4>
-              <p className="muted">No announcements yet.</p>
+            <div className="notif-panel" role="dialog" aria-label="Notifications">
+              <h4>Notifications</h4>
+              {notifications.length === 0 ? (
+                <p className="muted">Nothing new yet.</p>
+              ) : (
+                <ul className="notif-list">
+                  {notifications.map((n) => (
+                    <li key={n.id}>
+                      <button
+                        type="button" className={`notif-item ${wasUnread.has(n.id) ? 'unread' : ''}`}
+                        onClick={() => { setBellOpen(false); onNav?.(n.page); }}
+                      >
+                        <span>{n.text}</span>
+                        <small className="muted">{timeAgo(n.createdAt)}</small>
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+              )}
             </div>
           </>
         )}
@@ -230,13 +266,13 @@ function TopBar({ sidebarOpen, onToggleSidebar }) {
 
 // One layout for both portals: sidebar + main area.
 // sections = [{ label?, items: [{ key, label, icon, count? }] }]
-export function Shell({ brand, userLabel, sections, active, onNav, theme, toggleTheme, onLogout, children }) {
+export function Shell({ brand, headerTitle, notifications, onReadNotifications, userLabel, sections, active, onNav, theme, toggleTheme, onLogout, children }) {
   const [closed, setClosed] = useState({});
   const [sidebarOpen, setSidebarOpen] = useState(true);
 
   return (
     <>
-  <TopBar sidebarOpen={sidebarOpen} onToggleSidebar={() => setSidebarOpen((o) => !o)} />
+  <TopBar title={headerTitle} notifications={notifications} onReadNotifications={onReadNotifications} onNav={onNav} sidebarOpen={sidebarOpen} onToggleSidebar={() => setSidebarOpen((o) => !o)} />
   <div className="dashboard-layout">
       <aside className={`sidebar ${sidebarOpen ? '' : 'collapsed'}`}>
         <div className="sidebar-header">

@@ -2,6 +2,7 @@ import mongoose from 'mongoose';
 
 const courseSchema = new mongoose.Schema({
   code: { type: String, required: [true, 'Course code is required.'], unique: true, uppercase: true, trim: true },
+  deletedAt: { type: Date, default: null }, // set = in the Archive
   description: { type: String, required: [true, 'Course description is required.'], uppercase: true, trim: true },
   units: {
     type: Number,
@@ -13,3 +14,4 @@ const courseSchema = new mongoose.Schema({
 });
 
 export default mongoose.model('Course', courseSchema);
+

@@ -730,6 +730,9 @@ tbody tr:hover { background-color: var(--hover-bg); }
 }
 .link-btn:hover { text-decoration: underline; }
 
+/* Student tables inside Registrations and Grades: white background, headers included */
+.table-white { background-color: var(--surface-color); }
+
 /* Groups inside groups (program > student) */
 .group-body > .group { margin: 0.6rem 0.75rem; background-color: var(--bg-color); }
 .group-body > .group:last-child { margin-bottom: 0.75rem; }
@@ -786,9 +789,13 @@ tbody tr:hover { background-color: var(--hover-bg); }
   background: var(--hover-bg);
 }
 .schedule-table td { vertical-align: middle; }
+.conflict-row-tint td { background: var(--danger-soft-bg); color: var(--danger-soft-text); }
 
 /* ---------- Top header ---------- */
 .top-header {
+  position: sticky; /* stays at the top while the page scrolls */
+  top: 0;
+  z-index: 100;
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -818,10 +825,20 @@ tbody tr:hover { background-color: var(--hover-bg); }
   transition: width 0.3s ease, border-color 0.3s ease, background-color 0.3s ease;
 }
 .sidebar > * { min-width: 250px; } /* keeps the text from squishing while it slides */
+
+/* The sidebar stays in place under the top bar. Only the menu list scrolls if it is too long. */
+.sidebar {
+  position: sticky;
+  top: 60px; /* same as the top bar height */
+  height: calc(100vh - 60px);
+  align-self: flex-start;
+}
+.sidebar-nav { min-height: 0; overflow-y: auto; }
 .sidebar.collapsed { width: 0; border-right-width: 0; }
 
 @media (max-width: 900px) {
   .sidebar.collapsed { display: none; width: 100%; }
+  .sidebar { position: static; height: auto; } /* on phones the menu sits above the page */
 }
 
 .notif-wrap { position: relative; }
@@ -914,3 +931,20 @@ tbody tr:hover { background-color: var(--hover-bg); }
 @media print {
   .schedule-block.pending { background: #fef9c3 !important; border-color: #ca8a04; }
 }
+
+/* ---------- Notifications ---------- */
+.notif-btn { position: relative; }
+.notif-badge {
+  position: absolute; top: 0; right: 0;
+  min-width: 16px; height: 16px; padding: 0 4px;
+  border-radius: 8px; background: #ef4444; color: #fff;
+  font-size: 0.65rem; font-weight: 700; line-height: 16px; text-align: center;
+}
+.notif-list { list-style: none; margin: 0; padding: 0; max-height: 340px; overflow-y: auto; }
+.notif-item {
+  display: flex; flex-direction: column; gap: 0.15rem; width: 100%;
+  padding: 0.6rem 0.5rem; text-align: left; font: inherit; color: inherit;
+  background: none; border: none; border-bottom: 1px solid var(--border-color); cursor: pointer;
+}
+.notif-item:hover { background: var(--hover-bg); }
+.notif-item.unread { border-left: 3px solid #FFD21F; padding-left: 0.6rem; font-weight: 600; }

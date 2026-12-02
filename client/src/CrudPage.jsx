@@ -217,16 +217,16 @@ export default function CrudPage({
         <div className="table-container">
           {renderTable(visible, start)}
           {visible.length === 0 && <EmptyState text={emptyText} />}
-          <div className="table-footer">
-            <span>
-              {filtered.length ? `Showing ${start + 1}-${start + visible.length} of ${filtered.length}` : '0 results'}
-            </span>
-            <div className="pager">
-              <button className="action-edit" aria-label="Previous page" disabled={current === 1} onClick={() => setPage(current - 1)}><ChevronLeft size={16} /></button>
-              <span>Page {current} of {pages}</span>
-              <button className="action-edit" aria-label="Next page" disabled={current === pages} onClick={() => setPage(current + 1)}><ChevronRight size={16} /></button>
+          {pages > 1 && ( // the pager only shows when there is more than one page
+            <div className="table-footer">
+              <span>Showing {start + 1}-{start + visible.length} of {filtered.length}</span>
+              <div className="pager">
+                <button className="action-edit" aria-label="Previous page" disabled={current === 1} onClick={() => setPage(current - 1)}><ChevronLeft size={16} /></button>
+                <span>Page {current} of {pages}</span>
+                <button className="action-edit" aria-label="Next page" disabled={current === pages} onClick={() => setPage(current + 1)}><ChevronRight size={16} /></button>
+              </div>
             </div>
-          </div>
+          )}
         </div>
       )}
 
@@ -276,7 +276,7 @@ export default function CrudPage({
           title="Confirm Delete"
           message={
             <p>
-              Are you sure you want to delete <strong>{nameOf(modal.row)}</strong>? This action cannot be undone.
+              Delete <strong>{nameOf(modal.row)}</strong>? It moves to the Archive, where you can restore it anytime.
               {deleteNote?.(modal.row) && <> {deleteNote(modal.row)}</>}
             </p>
           }
