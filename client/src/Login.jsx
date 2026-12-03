@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Eye, EyeOff, Moon, Sun, ArrowLeft, MailCheck } from 'lucide-react';
+import { Eye, EyeOff, Moon, Sun, ArrowLeft, MailCheck, CalendarCheck, Award, FileText } from 'lucide-react';
 import { ADMIN, DEMO_STUDENT } from './data';
 import { api, setToken } from './api';
 import { buildSession } from './store';
@@ -15,6 +15,21 @@ function PasswordInput({ id, value, onChange, autoComplete }) {
     </div>
   );
 }
+
+function Logo({ size = 40 }) {
+  return (
+    <svg viewBox="0 0 40 46" width={size} height={size * 1.15} aria-hidden="true">
+      <path d="M20 2 L37 8 V24 C37 34 29 41 20 44 C11 41 3 34 3 24 V8 Z" fill="#1E293B" stroke="#FFD21F" strokeWidth="2" />
+      <text x="20" y="29" textAnchor="middle" fontSize="18" fontWeight="700" fill="#FFD21F">N</text>
+    </svg>
+  );
+}
+
+const FEATURES = [
+  { icon: CalendarCheck, title: 'Register for classes', text: 'Pick your courses and see schedule conflicts before you submit.' },
+  { icon: Award, title: 'Track your grades', text: 'Midterm, final and remarks, all in your academic records.' },
+  { icon: FileText, title: 'Print your COR', text: 'Your Certificate of Registration, ready to print any time.' },
+];
 
 export default function Login({ theme, toggleTheme, onLogin, notify }) {
   const [role, setRole] = useState('student');
@@ -73,13 +88,38 @@ export default function Login({ theme, toggleTheme, onLogin, notify }) {
         {theme === 'light' ? <Moon size={18} /> : <Sun size={18} />}
       </button>
 
+      <div className="login-shell">
+        <aside className="login-brand">
+          <div className="login-brand-top">
+            <span className="login-logo"><Logo size={34} /></span>
+            <span className="login-brand-name">SemLoad</span>
+          </div>
+          <div className="login-brand-body">
+            <h1>Semester load and enrollment, in one place.</h1>
+            <p>Sign in to manage your classes, schedule and grades.</p>
+            <ul className="login-features">
+              {FEATURES.map(({ icon: Icon, title, text }) => (
+                <li key={title}>
+                  <span className="login-feature-icon"><Icon size={18} /></span>
+                  <span><strong>{title}</strong><small>{text}</small></span>
+                </li>
+              ))}
+            </ul>
+          </div>
+        </aside>
+
       <div className="login-box">
             {view === 'login' && (
               <>
+                <div className="role-switch" role="group" aria-label="Sign in as">
+                  <button type="button" className={`role-option ${role === 'student' ? 'active' : ''}`} aria-pressed={role === 'student'} onClick={() => switchRole('student')}>Student</button>
+                  <button type="button" className={`role-option ${role === 'admin' ? 'active' : ''}`} aria-pressed={role === 'admin'} onClick={() => switchRole('admin')}>Admin</button>
+                </div>
+                <p className="login-eyebrow">SemLoad {role === 'admin' ? 'Admin' : 'Student'} Portal</p>
                 <h2 style={{ fontSize: '1.5rem', marginBottom: '0.5rem' }}>
-                  {role === 'admin' ? 'Admin Login' : 'Welcome Back'}
+                  {role === 'admin' ? 'Admin sign in' : 'Welcome back'}
                 </h2>
-                <p className="login-subtitle">Please enter your email and password to sign in. Accounts are made by the admin.</p>
+                <p className="login-subtitle">Enter your email and password to sign in. Accounts are made by the admin.</p>
 
                 <form onSubmit={handleLogin} style={{ marginTop: '2rem' }}>
                   {error && <div className="form-error" role="alert">{error}</div>}
@@ -124,14 +164,7 @@ export default function Login({ theme, toggleTheme, onLogin, notify }) {
               </div>
             )}
 
-            <div className="login-footer">
-              <p className="login-footer-text" style={{ marginTop: '0.5rem' }}>
-                {role === 'student' ? 'Are you an Administrator? ' : 'Are you a student? '}
-                <span className="login-link" role="button" tabIndex={0} onClick={() => switchRole(role === 'student' ? 'admin' : 'student')} onKeyDown={(e) => e.key === 'Enter' && switchRole(role === 'student' ? 'admin' : 'student')}>
-                  {role === 'student' ? 'Login as Admin here' : 'Login as Student here'}
-                </span>
-              </p>
-            </div>
+      </div>
       </div>
     </div>
   );
